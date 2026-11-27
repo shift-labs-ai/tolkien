@@ -352,12 +352,14 @@ impl Matcher for PhoneNumber {
             let set_apart = groups >= 2 && longest >= 4 && (trunk || marks >= 2);
             ((9..=15).contains(&digits) && set_apart).then_some(digits)
         };
-        // Not the start of a longer run, of a time or of a date.
+        // Not the start of a longer run, of a time or of a date: a colon
+        // or a slash alone ends a number as a full stop does.
         digits.is_some()
-            && !cur
-                .peek()
-                .is_some_and(|c| is_letter_or_digit(c) || matches!(c, ':' | '/'))
-            && !cur.followed_by(|c| matches!(c, '-' | '.'), |c| c.is_ascii_digit())
+            && !cur.peek().is_some_and(is_letter_or_digit)
+            && !cur.followed_by(
+                |c| matches!(c, '-' | '.' | ':' | '/'),
+                |c| c.is_ascii_digit(),
+            )
     }
 }
 
@@ -924,17 +926,17 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: IPV4,
         group: Group::Network,
-        summary: "Four numbers from 0 to 255 joined by full stops",
-        source: "RFC 3986, section 3.2.2, `IPv4address`",
+        summary: "Four numbers from 0 to 255 joined by full stops, with no letter or digit after a full stop behind them",
+        source: "RFC 3986, section 3.2.2, `IPv4address`. Four numbers before a full stop and a letter or a digit are the start of a longer dotted code, and are not taken",
         matches: &[
             ("192.168.1.20", "192.168.1.20"),
             ("8.8.8.8, and", "8.8.8.8"),
             ("127.0.0.1.", "127.0.0.1"),
         ],
-        rejects: &["256.1.1.1", "1.2.3", "1.2.3.4.5", "1.2.3.4a", "17.02.2009"],
+        rejects: &["256.1.1.1", "1.2.3", "1.2.3.4.5", "1.2.3.4a", "17.02.2009", "79.11.04.57.P24.9"],
         build: || {
             let [a, b, c, d, e, f, g] = ipv4_parts();
-            let longer = Step::not_before([text("."), Step::one(digit())]);
+            let longer = Step::not_before([text("."), Step::one(letter_or_digit())]);
             pattern(IPV4, [a, b, c, d, e, f, g, longer, end()])
         },
     },
@@ -1428,15 +1430,17 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: US_SSN,
         group: Group::Personal,
-        summary: "Digits in groups of 3, 2 and 4 joined by the same dash or space, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros",
-        source: "Social Security Administration, as summarised in Wikipedia, Social Security number: `AAA-GG-SSSS` and the numbers never assigned",
-        matches: &[("543-21-6046", "543-21-6046"), ("838 44 5162.", "838 44 5162")],
+        summary: "Digits in groups of 3, 2 and 4 joined by the same dash, space or full stop, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros",
+        source: "Social Security Administration, as summarised in Wikipedia, Social Security number: `AAA-GG-SSSS` and the numbers never assigned. A space or a full stop for the dash is usage",
+        matches: &[("543-21-6046", "543-21-6046"), ("838 44 5162.", "838 44 5162"), ("078.05.1120,", "078.05.1120")],
         rejects: &[
             "543-21-604",
             "543-21-60466",
             "543-21 6046",
             "5432-1-6046",
             "543-21-6046-1",
+            "543.21.6046.1",
+            "543.21-6046",
             "000-21-6046",
             "666-21-6046",
             "900-21-6046",
@@ -1450,13 +1454,13 @@ const ENTRIES: &[Entry] = &[
                 [
                     Step::not_before([words(&["000", "666", "9"])]),
                     of(3),
-                    Step::separator(Class::chars("- ")),
+                    Step::separator(Class::chars("- .")),
                     Step::not_before([text("00")]),
                     of(2),
                     Step::same_separator(),
                     Step::not_before([text("0000")]),
                     of(4),
-                    Step::not_before([text("-"), Step::one(digit())]),
+                    Step::not_before([Step::one(Class::chars("-.")), Step::one(digit())]),
                     end(),
                 ],
             )
@@ -1467,22 +1471,23 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: CH_AHV,
         group: Group::Personal,
-        summary: "`756`, four digits, four digits and two, joined by full stops",
-        source: "Federal Social Insurance Office, Die AHV-Nummer: 13 digits that start with the country code 756. The groups of 3, 4, 4 and 2 with full stops are how an insurance card prints it; without them it is any number of 13 digits and is not taken. The last digit is a check digit, which is not computed",
-        matches: &[("756.1234.5678.97", "756.1234.5678.97"), ("756.9217.0769.85.", "756.9217.0769.85")],
-        rejects: &["756.1234.5678.9", "757.1234.5678.97", "756.1234.5678.971", "756.1234.5678.97.1", "756-1234-5678-97"],
+        summary: "`756`, four digits, four digits and two, joined by the same full stop, space or dash",
+        source: "Federal Social Insurance Office, Die AHV-Nummer: 13 digits that start with the country code 756. The groups of 3, 4, 4 and 2 with full stops are how an insurance card prints it; a space or a dash for the full stop is usage. Without a separator it is any number of 13 digits and is not taken. The last digit is a check digit, which is not computed",
+        matches: &[("756.1234.5678.97", "756.1234.5678.97"), ("756.9217.0769.85.", "756.9217.0769.85"), ("756-1234-5678-97", "756-1234-5678-97"), ("756 1234 5678 97 x", "756 1234 5678 97")],
+        rejects: &["756.1234.5678.9", "757.1234.5678.97", "756.1234.5678.971", "756.1234.5678.97.1", "756.1234-5678.97", "756.1234.5678", "7561234567897"],
         build: || {
             let of = |count| Step::exactly(count, digit());
             pattern(
                 CH_AHV,
                 [
-                    text("756."),
+                    text("756"),
+                    Step::separator(Class::chars(". -")),
                     of(4),
-                    text("."),
+                    Step::same_separator(),
                     of(4),
-                    text("."),
+                    Step::same_separator(),
                     of(2),
-                    Step::not_before([text("."), Step::one(digit())]),
+                    Step::not_before([Step::one(Class::chars(".-")), Step::one(digit())]),
                     end(),
                 ],
             )
@@ -1491,30 +1496,54 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: DE_PENSION_NUMBER,
         group: Group::Personal,
-        summary: "Two digits, six for a date of birth with a month up to 12, a capital, two digits and one, with single spaces between the parts or none",
-        source: "§ 147 SGB VI and § 2 VKVV: the area number of the insurer, day, month and year of birth in two digits each, the first letter of the name at birth, a serial number and a check digit. The day is not checked: it is 00 where it is not known, and 32 or 64 more where the serial numbers of a day ran out. The check digit is not computed",
-        matches: &[("65170839J088", "65170839J088"), ("65 170839 J 08 8.", "65 170839 J 08 8"), ("04000043F651", "04000043F651")],
-        rejects: &["65170839j088", "6517083J088", "65171339J088", "6541239J008", "65170839J0889", "65170839JK88"],
+        summary: "Two digits, six for a date of birth with a month up to 12, a capital, two digits and one: together, with single spaces between the parts, or in pairs joined by the same space, full stop or dash",
+        source: "§ 147 SGB VI and § 2 VKVV: the area number of the insurer, day, month and year of birth in two digits each, the first letter of the name at birth, a serial number and a check digit. The day is not checked: it is 00 where it is not known, and 32 or 64 more where the serial numbers of a day ran out. The law fixes no way of writing it: the spaces between its parts and the pairs are usage. The check digit is not computed",
+        matches: &[("65170839J088", "65170839J088"), ("65 170839 J 08 8.", "65 170839 J 08 8"), ("04000043F651", "04000043F651"), ("65.17.08.39.J08.8,", "65.17.08.39.J08.8"), ("65 17 08 39 J08 8", "65 17 08 39 J08 8")],
+        rejects: &["65170839j088", "6517083J088", "65171339J088", "6541239J008", "65170839J0889", "65170839JK88", "65.17.13.39.J08.8", "65.17-08.39.J08.8", "65.17.08.39.J08.8.1"],
         build: || {
             let space = || Step::optional([text(" ")]);
+            let two = || Step::exactly(2, digit());
+            // A month in two digits: 00 where it is not known.
+            let month = || {
+                Step::either([
+                    [text("0"), Step::one(digit())],
+                    [text("1"), Step::one(Class::chars("012"))],
+                ])
+            };
+            let again = Step::same_separator;
             pattern(
                 DE_PENSION_NUMBER,
                 [
-                    Step::exactly(2, digit()),
-                    space(),
-                    Step::exactly(2, digit()),
-                    // A month in two digits: 00 where it is not known.
                     Step::either([
-                        [text("0"), Step::one(digit())],
-                        [text("1"), Step::one(Class::chars("012"))],
+                        vec![
+                            two(),
+                            space(),
+                            two(),
+                            month(),
+                            two(),
+                            space(),
+                            Step::one(upper()),
+                            space(),
+                            two(),
+                            space(),
+                            Step::one(digit()),
+                        ],
+                        vec![
+                            two(),
+                            Step::separator(Class::chars(" .-")),
+                            two(),
+                            again(),
+                            month(),
+                            again(),
+                            two(),
+                            again(),
+                            Step::one(upper()),
+                            two(),
+                            again(),
+                            Step::one(digit()),
+                            Step::not_before([Step::one(Class::chars(".-")), Step::one(digit())]),
+                        ],
                     ]),
-                    Step::exactly(2, digit()),
-                    space(),
-                    Step::one(upper()),
-                    space(),
-                    Step::exactly(2, digit()),
-                    space(),
-                    Step::one(digit()),
                     end(),
                 ],
             )
@@ -1838,6 +1867,7 @@ const ENTRIES: &[Entry] = &[
             ("555-010-9999", "555-010-9999"),
             ("03.3122.2995", "03.3122.2995"),
             ("0178 67860239 x", "0178 67860239"),
+            ("+869 90-680.6120: or", "+869 90-680.6120"),
         ],
         rejects: &[
             "+1 555",
@@ -1850,6 +1880,7 @@ const ENTRIES: &[Entry] = &[
             "+1234567890123456",
             "192.168.1.20",
             "(2009) and",
+            "555-010-9999/2",
         ],
         build: || Box::new(PhoneNumber),
     },

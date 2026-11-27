@@ -158,7 +158,7 @@ On the command line, `tolkien --catalog` adds them all.
 | Kind | Group | Matches | Example |
 |---|---|---|---|
 | `CIDR` | network | An IPv4 address, a slash and a prefix length up to 32 | `10.0.0.0/8` |
-| `IPV4` | network | Four numbers from 0 to 255 joined by full stops | `192.168.1.20` |
+| `IPV4` | network | Four numbers from 0 to 255 joined by full stops, with no letter or digit after a full stop behind them | `192.168.1.20` |
 | `IPV6` | network | Eight groups of hex digits joined by colons, or fewer around one `::`; the last two may be an IPv4 address | `cc87:f687:8bdb:8a6c:ffac:0910:1bde:3a63` |
 | `MAC_ADDRESS` | network | Six pairs of hex digits joined by the same colon or dash, or three groups of four joined by full stops with a letter among them | `1d:d8:97:09:54:39` |
 | `URI` | network | A scheme other than `http` and what follows: `ssh://`, `ftp://`, `s3://`, `postgres://`, `mailto:`, `tel:` and others; it ends as a `LIKE_URL` does | `ssh://git@host.example/repo.git` |
@@ -179,9 +179,9 @@ On the command line, `tolkien --catalog` adds them all.
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
 | `CASHTAG` | finance | `$` and one to six capital letters, then a full stop or an underscore and one or two more, or not | `$AAPL` |
 | `IMEI` | personal | Digits in groups of 2, 6, 6 and 1 joined by dashes, or with a last group of 2 for the number with a software version | `39-650908-828872-7` |
-| `US_SSN` | personal | Digits in groups of 3, 2 and 4 joined by the same dash or space, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros | `543-21-6046` |
-| `CH_AHV` | personal | `756`, four digits, four digits and two, joined by full stops | `756.1234.5678.97` |
-| `DE_PENSION_NUMBER` | personal | Two digits, six for a date of birth with a month up to 12, a capital, two digits and one, with single spaces between the parts or none | `65170839J088` |
+| `US_SSN` | personal | Digits in groups of 3, 2 and 4 joined by the same dash, space or full stop, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros | `543-21-6046` |
+| `CH_AHV` | personal | `756`, four digits, four digits and two, joined by the same full stop, space or dash | `756.1234.5678.97` |
+| `DE_PENSION_NUMBER` | personal | Two digits, six for a date of birth with a month up to 12, a capital, two digits and one: together, with single spaces between the parts, or in pairs joined by the same space, full stop or dash | `65170839J088` |
 | `FR_NIR` | personal | `1` or `2`, then two digits for a year, two for a month, two for a department, three for a commune and three for an order, with single spaces between the parts, and a key of two digits after them or not | `1 21 12 77 131 232 50` |
 | `UK_NINO` | personal | Two capitals, six digits in pairs and one of `A` to `D`, with single spaces between the parts or none; the capitals are those the numbers are issued with | `AB 12 34 56 C` |
 | `UK_POSTCODE` | personal | An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals | `SW1A 1AA` |
