@@ -293,41 +293,41 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
             )
         }
         ALPHA_NUMERIC_SEQUENCE => {
-            let inside = |c| is_letter_or_digit(c) || is_dash(c) || is_underscore(c);
+            let inside = |c| is_letter_or_digit(c) || is_underscore(c);
             require(
                 is_letter_or_digit(first),
                 "does not start with a letter or a digit",
             )?;
-            require(!is_dash(last), "ends with a dash")?;
             require(text.chars().all(inside), "holds a character the run cannot")?;
             require(count(is_letter) > 0, "holds no letter")?;
-            let (_, after) = split_while(rest, is_dash);
-            require(
-                !after.starts_with(inside),
-                "stops before the end of its run",
-            )
+            require(!rest.starts_with(inside), "stops before the end of its run")
         }
         LIKE_NUMBER => {
-            let inside = |c| is_number(c) || is_number_punctuation(c);
+            let joins = |c| is_full_stop(c) || is_comma(c) || is_connector_punctuation(c);
+            let inside = |c| is_number(c) || joins(c) || is_percent_sign(c);
             require(
                 text.chars().all(inside),
                 "holds a character a number cannot",
             )?;
-            let lead = text.chars().take_while(|&c| !is_number(c)).count();
-            require(lead < text.chars().count(), "holds no number character")?;
             require(
-                lead <= 2,
-                "has more than two characters before its first number",
+                text.starts_with(is_number),
+                "starts with a mark, not a number character",
             )?;
+            let last = text.chars().next_back().unwrap_or(' ');
             require(
                 is_number(last) || is_percent_sign(last),
-                "ends with punctuation",
+                "ends with a mark that joins",
             )?;
-            let (_, after) = split_while(rest, is_number_punctuation);
-            require(
-                !after.starts_with(is_number),
-                "stops before the end of its run",
-            )
+            // What follows does not go on with the number: a full stop or
+            // a connector before a number character would have joined.
+            let mut after = rest.chars();
+            let next = after.next();
+            let second = after.next();
+            let goes_on = !is_percent_sign(last)
+                && (next.is_some_and(is_number)
+                    || (next.is_some_and(|c| is_full_stop(c) || is_connector_punctuation(c))
+                        && second.is_some_and(is_number)));
+            require(!goes_on, "stops before the end of its run")
         }
         LIKE_EMAIL => {
             require(text.is_ascii(), "is not ASCII")?;

@@ -122,7 +122,8 @@ describe("Lexer", () => {
       ["DATE", "17.02.2009"],
       ["SYMBOL", ","],
       ["ALPHA_NUMERIC_SEQUENCE", "v1"],
-      ["LIKE_NUMBER", ".2"],
+      ["SYMBOL", "."],
+      ["LIKE_NUMBER", "2"],
     ]);
     expect(tokens.ofKind("IPV4", "MAC_ADDRESS", "NO_SUCH_KIND")).toEqual([
       { kind: "IPV4", start: 30, end: 42, text: "192.168.1.20" },

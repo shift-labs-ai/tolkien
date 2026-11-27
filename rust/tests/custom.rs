@@ -244,7 +244,8 @@ fn added_matchers_are_tried_before_the_built_in_ones() {
             ("SYMBOL", ","),
             ("WORD", "see"),
             ("ALPHA_NUMERIC_SEQUENCE", "v1"),
-            ("LIKE_NUMBER", ".2"),
+            ("SYMBOL", "."),
+            ("LIKE_NUMBER", "2"),
         ]
     );
     let order: Vec<_> = lexer.kinds().collect();

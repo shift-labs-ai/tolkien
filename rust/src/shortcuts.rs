@@ -14,7 +14,7 @@
 //! they lex. A change to a built-in matcher, or a new one, has to be checked
 //! against these rules.
 
-use crate::chars::{ascii_classes, classes, NUMBER_PUNCTUATION, WORD_TERMINATION};
+use crate::chars::{ascii_classes, classes, WORD_TERMINATION};
 use crate::cursor::Cursor;
 use crate::matcher::{ask, Matcher};
 use crate::matchers::{
@@ -76,9 +76,10 @@ const BYTES: [Byte; 256] = {
     bytes
 };
 
-/// True for the ASCII marks that only `Symbol` starts with: not a mark a
-/// number starts with (`. , - _ + % #` and the like, of which `#` starts a
-/// hashtag too), not a currency sign, and not the `@` of a mention.
+/// True for the ASCII marks that only `Symbol` starts with: not the full
+/// stop an amount of money may start with, not the `#` of a hashtag, not a
+/// currency sign, and not the `@` of a mention. No number starts with a
+/// mark.
 const ONLY_A_SYMBOL: [bool; 128] = {
     let mut only = [false; 128];
     let mut byte = 0;
@@ -88,7 +89,8 @@ const ONLY_A_SYMBOL: [bool; 128] = {
             | tables::DECIMAL_DIGIT
             | tables::WHITE_SPACE
             | tables::CURRENCY_SYMBOL
-            | NUMBER_PUNCTUATION;
+            | tables::FULL_STOP
+            | tables::NUMBER_SIGN;
         only[byte] = classes & alone == 0 && byte != b'@' as usize;
         byte += 1;
     }
@@ -294,9 +296,8 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
     // `LikeEmail`: the bytes of a local part, up to an `@`.
     let email = next.is_some_and(goes_on_to_an_at) && local_part(bytes).is_some();
     // `AlphaNumericSequence`: digits, and letters after them or after
-    // dashes and underscores.
-    let sequence =
-        next.is_some_and(|byte| byte.is_ascii_alphabetic() || matches!(byte, b'-' | b'_'));
+    // underscores.
+    let sequence = next.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_');
 
     let ask_if = |may: bool, matcher: &dyn Matcher| {
         if may {
@@ -316,10 +317,15 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
         })
         .or_else(|| ask_if(sequence, &AlphaNumericSequence))
         .or_else(|| {
-            // `LikeNumber`: the number, and more after a mark written with
-            // numbers.
-            let goes_on = next.is_some_and(|byte| ascii_classes(byte) & NUMBER_PUNCTUATION != 0);
-            ask_if(goes_on, &LikeNumber).or(Some((LIKE_NUMBER, start + amount)))
+            // `LikeNumber`: the digits alone, where no mark that joins a
+            // number or ends one stands after them.
+            let plain = run == digits
+                && !next.is_some_and(|byte| matches!(byte, b'.' | b',' | b'_' | b'%'));
+            if plain {
+                Some((LIKE_NUMBER, start + digits))
+            } else {
+                ask(&LikeNumber, text, start)
+            }
         })
 }
 
@@ -384,22 +390,13 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
             if ONLY_A_SYMBOL[first as usize] {
                 return Some((SYMBOL, start + 1));
             }
-            // `LikeNumber` takes at most two marks and then needs a number
-            // character, and `Currency` needs a digit after a full stop. A
-            // letter, white space or a mark of another kind next rules both
-            // out. A hashtag, a mention and a currency sign are left to
-            // their matchers.
-            let number_mark = ascii_classes(first) & NUMBER_PUNCTUATION != 0 && first != b'#';
-            let rules_out_a_number = match bytes.get(1) {
-                None => true,
-                Some(&next) => {
-                    matches!(
-                        BYTES[next as usize],
-                        Byte::Letter | Byte::Space | Byte::Break
-                    ) || (next < 128 && ONLY_A_SYMBOL[next as usize])
-                }
-            };
-            (number_mark && rules_out_a_number).then_some((SYMBOL, start + 1))
+            // `Currency` needs a digit after a full stop: anything else
+            // next rules it out, and the stop is a symbol. A hashtag, a
+            // mention and a currency sign are left to their matchers.
+            let no_amount = !bytes
+                .get(1)
+                .is_some_and(|&next| next >= 128 || BYTES[next as usize] == Byte::Digit);
+            (first == b'.' && no_amount).then_some((SYMBOL, start + 1))
         }
         Byte::Digit => number(text, start),
         Byte::High => {
