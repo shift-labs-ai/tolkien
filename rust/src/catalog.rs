@@ -387,9 +387,9 @@ impl PhoneNumber {
     }
 }
 
-/// A payment card number: 13 to 19 digits that a card network issues,
+/// A payment card number: 12 to 19 digits that a card network issues,
 /// together or in groups joined by single spaces or dashes. The first
-/// group has four digits or more; with 13 or more it is the whole number,
+/// group has four digits or more; with 12 or more it is the whole number,
 /// and what follows a space is something else, as the code of the card
 /// is: `6011000990139424 870`.
 struct CardNumber;
@@ -469,7 +469,7 @@ impl Matcher for CardNumber {
             return false;
         }
         let mut groups = 1;
-        while first < 13 && groups < 5 {
+        while first < 12 && groups < 5 {
             let mut ahead = cur.clone();
             if !ahead.advance_if(|c| matches!(c, ' ' | '-')) {
                 break;
@@ -481,7 +481,7 @@ impl Matcher for CardNumber {
             }
             groups += 1;
         }
-        count >= 13 && !cur.peek().is_some_and(is_letter_or_digit) && Self::issued(&digits[..count])
+        count >= 12 && !cur.peek().is_some_and(is_letter_or_digit) && Self::issued(&digits[..count])
     }
 }
 
@@ -1798,14 +1798,15 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: CARD_NUMBER,
         group: Group::Finance,
-        summary: "13 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes",
-        source: "ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 13 to 19). A network changes its ranges, and the regional networks are not taken. Thirteen digits or more together are the whole number: what follows a space is not a group of it. The Luhn check digit is not computed",
+        summary: "12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes",
+        source: "ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 12 to 19). A network changes its ranges, and the regional networks are not taken. Twelve digits or more together are the whole number: what follows a space is not a group of it. The Luhn check digit is not computed",
         matches: &[
             ("4111111111111111", "4111111111111111"),
             ("4111 1111 1111 1111.", "4111 1111 1111 1111"),
             ("3782-822463-10005 x", "3782-822463-10005"),
             ("5500 0000 0000 0004,", "5500 0000 0000 0004"),
             ("6011000990139424 870", "6011000990139424"),
+            ("676190764404.", "676190764404"),
         ],
         rejects: &[
             "4111 1111 1111",
@@ -1818,6 +1819,8 @@ const ENTRIES: &[Entry] = &[
             "411111111111111",
             "0237156420121",
             "5500 0000 0000 000",
+            "411111111111",
+            "50209831618",
         ],
         build: || Box::new(CardNumber),
     },

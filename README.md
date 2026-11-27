@@ -173,7 +173,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `HTTP_COOKIE` | secrets | A cookie as a `Set-Cookie` header gives it: `name=value` and one attribute or more after semicolons, of `Path`, `Domain`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite` and `Partitioned` | `session=ab12cd34; Path=/; HttpOnly; Secure` |
 | `URI_WITH_PASSWORD` | secrets | An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone | `postgres://reporter:Quiet-Harbor-44@db.example:5432/app` |
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
-| `CARD_NUMBER` | finance | 13 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
+| `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four | `GB29NWBK60161331926819` |
 | `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and a digit | `US0378331005` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
