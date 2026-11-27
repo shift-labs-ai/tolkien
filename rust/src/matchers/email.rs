@@ -1,6 +1,7 @@
 //! Email addresses.
 
 use super::BASE;
+use crate::chars::is_letter_or_digit;
 use crate::cursor::Cursor;
 use crate::matcher::Matcher;
 
@@ -9,37 +10,50 @@ pub const LIKE_EMAIL: &str = "LIKE_EMAIL";
 
 /// Something shaped like an email address: `local@domain.tld`.
 ///
-/// The rules are the simple ones spaCy uses, not the full grammar of RFC
-/// 5322. The local part is ASCII letters, digits and `_ - . +`; the domain is
-/// ASCII letters, digits and `-`; the part after its first dot is ASCII
-/// letters, digits, `-` and `.`. Each part needs at least one letter or
-/// digit, and the local part starts with one and has at most 64 characters.
-/// A dot or dash at the very end is left out, so an address that ends a
-/// sentence does not take the full stop with it.
+/// The rules are simple ones, not the full grammar of RFC 5322. The local
+/// part is letters and digits of any script and `_ - . + '`; it starts
+/// with a letter or a digit and has at most 64 characters. The domain is
+/// ASCII letters, digits and `-`, and after its first dot come parts of
+/// ASCII letters and digits with one dot or dash between two of them. So an
+/// address that ends a sentence does not take the full stop, and
+/// `dana@acme.com...` ends at `com`.
 pub struct LikeEmail;
 
 /// The longest local part RFC 5321 allows. The limit also bounds the work on
 /// a long run of local-part characters that holds no `@`.
 const MAX_LOCAL_PART: usize = 64;
 
-/// A byte of the local part after its first: an ASCII letter or digit, or
-/// one of `_ - . +`.
+/// An ASCII byte of the local part after its first: a letter or a digit,
+/// or one of `_ - . + '`.
 pub(crate) fn is_local_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'+')
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'+' | b'\'')
 }
 
-/// The length of the local part at the start of `bytes`, when one stands
-/// there and an `@` follows it.
-pub(crate) fn local_part(bytes: &[u8]) -> Option<usize> {
-    if !bytes.first().is_some_and(u8::is_ascii_alphanumeric) {
+/// The length in bytes of the local part at the start of `text`, when one
+/// stands there and an `@` follows it.
+pub(crate) fn local_part(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if !text.chars().next().is_some_and(is_letter_or_digit) {
         return None;
     }
-    let local = bytes
-        .iter()
-        .take(MAX_LOCAL_PART)
-        .take_while(|&&byte| is_local_byte(byte))
-        .count();
-    (bytes.get(local) == Some(&b'@')).then_some(local)
+    let mut len = 0;
+    for _ in 0..MAX_LOCAL_PART {
+        match bytes.get(len) {
+            Some(&byte) if byte.is_ascii() => {
+                if !is_local_byte(byte) {
+                    break;
+                }
+                len += 1;
+            }
+            // A letter or a digit outside ASCII: `jerom.bjönness@acme.com`.
+            Some(_) => match text[len..].chars().next() {
+                Some(c) if is_letter_or_digit(c) => len += c.len_utf8(),
+                _ => break,
+            },
+            None => break,
+        }
+    }
+    (bytes.get(len) == Some(&b'@')).then_some(len)
 }
 
 fn is_tld_symbol(c: char) -> bool {
@@ -60,13 +74,13 @@ impl Matcher for LikeEmail {
     }
 
     fn can_start(&self, first: char) -> bool {
-        is_ascii_letter_or_digit(first)
+        is_letter_or_digit(first)
     }
 
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
-        // The local part is ASCII, so it is read as bytes: every word of a
-        // text comes through here, and almost none is an address.
-        let Some(local) = local_part(cur.rest().as_bytes()) else {
+        // Every word of a text comes through here, and almost none is an
+        // address: the local part is read on bytes where it is ASCII.
+        let Some(local) = local_part(cur.rest()) else {
             return false;
         };
         cur.set_pos(cur.pos() + local + 1);
@@ -74,11 +88,13 @@ impl Matcher for LikeEmail {
         if domain == 0 || !cur.advance_if(|c| c == '.') {
             return false;
         }
-        let (_, tld) = cur.advance_while2(is_tld_symbol, is_ascii_letter_or_digit);
-        if tld == 0 {
+        if cur.advance_while(is_ascii_letter_or_digit) == 0 {
             return false;
         }
-        cur.back_while(is_tld_symbol);
+        while cur.followed_by(is_tld_symbol, is_ascii_letter_or_digit) {
+            cur.advance();
+            cur.advance_while(is_ascii_letter_or_digit);
+        }
         true
     }
 }
@@ -100,6 +116,10 @@ mod tests {
             "x@example.com",
             "example-indeed@strange-example.com",
             "dana@mail.example.co.uk",
+            "jerom.bjönness@protonmail.com",
+            "ÁMV1941@outlook.com",
+            "mary-pierre.d'altilia@hotmail.com",
+            "٣dana@acme.com",
         ] {
             assert_eq!(LikeEmail.match_prefix(address), Some(address));
         }
@@ -123,6 +143,18 @@ mod tests {
             LikeEmail.match_prefix("dana@acme.com..."),
             Some("dana@acme.com")
         );
+        assert_eq!(
+            LikeEmail.match_prefix("dana@acme.com...S, 30"),
+            Some("dana@acme.com")
+        );
+        assert_eq!(
+            LikeEmail.match_prefix("dana@acme.co--uk"),
+            Some("dana@acme.co")
+        );
+        assert_eq!(
+            LikeEmail.match_prefix("dana@acme.co.uk-"),
+            Some("dana@acme.co.uk")
+        );
     }
 
     #[test]
@@ -130,6 +162,11 @@ mod tests {
         let longest = format!("{}@example.com", "a".repeat(64));
         assert_eq!(LikeEmail.match_prefix(&longest), Some(longest.as_str()));
         let too_long = format!("{}@example.com", "a".repeat(65));
+        assert_eq!(LikeEmail.match_prefix(&too_long), None);
+        // Characters, not bytes.
+        let longest = format!("{}@example.com", "é".repeat(64));
+        assert_eq!(LikeEmail.match_prefix(&longest), Some(longest.as_str()));
+        let too_long = format!("{}@example.com", "é".repeat(65));
         assert_eq!(LikeEmail.match_prefix(&too_long), None);
     }
 
@@ -148,6 +185,9 @@ mod tests {
             "@example.com",
             ".dana@example.com",
             "_@example.com",
+            "'dana@example.com",
+            "dana@example.-com",
+            "dana@exämple.com",
             "",
         ] {
             assert_eq!(LikeEmail.match_prefix(text), None, "{text:?}");

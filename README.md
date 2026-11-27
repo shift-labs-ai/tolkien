@@ -64,14 +64,14 @@ Offsets are byte offsets into the UTF-8 text.
 | `DATE_ISO_8601` | A full ISO 8601 date and the complete part of a time after it | `2022-01-06`, `2022-01-06T08:42:27.5+02:00` |
 | `DATE` | Day, month and year, in numbers or with an English month name | `02/17/2009`, `17th Feb, 2009`, `Feb172009` |
 | `TIME` | Hours and minutes, optional seconds, optional AM/PM; or an hour and AM/PM | `7:20`, `04:01:30`, `8:05 PM`, `4 PM` |
-| `LIKE_EMAIL` | `local@domain.tld` in ASCII | `dana@mail.example.co.uk` |
+| `LIKE_EMAIL` | `local@domain.tld`, with letters of any script before the `@` | `dana@mail.example.co.uk` |
 | `LIKE_URL` | `http://`, `https://` or `www.` and what follows | `https://t.co/2Ecdop6zl1` |
-| `CURRENCY` | Currency symbols with an amount, or an amount with a currency name or code | `$5`, `€1,000.50`, `5 USD`, `5.4 Dollars` |
+| `CURRENCY` | Currency symbols with an amount, or an amount with a currency name or code; the amount is written as one | `$5`, `€1,000.50`, `5 USD`, `5.4 Dollars` |
 | `HASHTAG` | `#` and letters, digits, underscores, with a letter among them | `#hash_tag` |
 | `MENTION` | `@` and letters, digits, underscores, where no email address starts after the `@` | `@dana` |
 | `WORD` | A letter, then letters, dashes and at most one apostrophe | `word`, `first-second`, `don't` |
 | `ALPHA_NUMERIC_SEQUENCE` | Letters mixed with digits and underscores | `armV7`, `some_word` |
-| `LIKE_NUMBER` | Number characters joined by a full stop, an underscore, a dash or a grouping comma, after a sign or not, before a percent sign or not | `-0.5`, `1,000`, `100%`, `6.0.1`, `543-21-6046` |
+| `LIKE_NUMBER` | Number characters joined by a full stop, an underscore, a dash or a comma before three digits, after a sign or not, before a percent sign or not | `-0.5`, `1,000`, `100%`, `6.0.1`, `543-21-6046` |
 | `LINE_TERMINATION` | A run of line breaks | |
 | `DIGIT` | A run of digits | |
 | `LETTER` | A run of letters | |
@@ -92,7 +92,9 @@ of its own, and so is the dash in `B-52`. A matcher added to the lexer
 starts only where a token starts, so a mark taken with the number would
 hide whatever starts at the number: an address, a card, a code. A dash
 between two digits is the other case: it joins the parts of one value,
-and `543-21-6046` is one number.
+and `543-21-6046` is one number. A comma joins only where it groups,
+before three digits: in `12,5` and in `Suite 147,83167` it parts two
+numbers, as it does the fields of a list.
 
 Known weak spots:
 
@@ -106,8 +108,9 @@ Known weak spots:
 - The end of a MAC address is a `TIME`: `09:54:39` in `1d:d8:97:09:54:39`.
   Of what stands before its token a matcher sees one character, which
   here is a colon as before any time.
-- An email address with a letter outside ASCII is cut at it:
-  `jerom.bjönness@acme.com`.
+- A decimal comma parts a number: `12,5` is `12`, a comma and `5`.
+- A number after a currency sign is an amount when it is written as
+  one, whatever it is: `$9731377336`.
 
 Phone numbers, IP and MAC addresses and much else are in
 [the catalog](#the-catalog). No matcher exists yet for dates without a year
@@ -566,12 +569,12 @@ With every built-in matcher, on an Apple M5 laptop with ten cores:
 
 | Text | Size | One thread | Every core, collected |
 |---|---:|---:|---:|
-| Court cases (TAB) | 0.7 MB | 605 MB/s | 880 MB/s |
-| Sentences with personal data (ai4privacy, English) | 7.6 MB | 480 MB/s | 1,200 MB/s |
-| Documents converted to markdown | 0.6 MB | 530 MB/s | 500 MB/s |
-| Wikipedia in 24 languages and scripts | 2.9 MB | 485 MB/s | 1,300 MB/s |
+| Court cases (TAB) | 0.7 MB | 565 MB/s | 630 MB/s |
+| Sentences with personal data (ai4privacy, English) | 7.6 MB | 450 MB/s | 645 MB/s |
+| Documents converted to markdown | 0.6 MB | 500 MB/s | 510 MB/s |
+| Wikipedia in 24 languages and scripts | 2.9 MB | 430 MB/s | 765 MB/s |
 
-That is 115 to 225 million tokens a second on one thread. The figures are
+That is 100 to 210 million tokens a second on one thread. The figures are
 the best of 40 runs and move by a few percent between runs. On every core,
 the two small files gain little or nothing, because starting the threads
 is a large part of a millisecond. The slowest inputs measured are long
@@ -617,7 +620,7 @@ The design is the same. These behaviours changed:
 | `LIKE_URL` | Matched any text, because of the prefix bug | Needs `http://`, `https://` or `www.`; allows `%`; leaves out sentence punctuation, stars and an unopened closing bracket at the end; ends before the `](` of a Markdown link |
 | `LINE_TERMINATION` | Included the letters `v` and `f` and the backslash | Line-break classes BK, CR, LF, NL |
 | Character sets | Written by hand | Generated from the Unicode data; see the notes below |
-| `LIKE_EMAIL` | Kept a full stop after the address; any length before the `@`, which could start with `.` or `-` | Leaves the full stop out; at most 64 characters before the `@`, starting with a letter or a digit |
+| `LIKE_EMAIL` | Kept a full stop after the address; any length before the `@`, which could start with `.` or `-`; ASCII only; ran on over `...` | Leaves the full stop out; at most 64 characters before the `@`, starting with a letter or a digit; letters of any script and an apostrophe before the `@`; one dot or dash between the parts after it |
 | `TIME` | Accepted hours 50 to 99 and any digits as seconds; read `10:30 Am` in `10:30 Amsterdam`; needed minutes | Hours 0 to 24, seconds 00 to 59; the marker must end where its word ends; `4 PM` is a time; not a time before another digit or before a colon and more (`07:01:75:c5`) |
 | `DATE_ISO_8601` | Took the start of `2022-01-061` | No digit may follow the day |
 | `TIME`, `DATE`, `DATE_ISO_8601` digits | Any Unicode digit | ASCII digits |
@@ -625,11 +628,11 @@ The design is the same. These behaviours changed:
 | `DATE` with a month name | Had to end at white space, a full stop, a comma or a colon, so `(Feb 17, 2009)` was not a date; no ordinals | May end anywhere but before a letter; `17th Feb 2009` is a date |
 | `WORD` | Could start or end with a dash or an apostrophe: `--help`, `-word`, `dogs'` | Starts and ends with a letter |
 | `ALPHA_NUMERIC_SEQUENCE` | Could start with a dash or an underscore; joined over dashes (`SSN-144`) | Starts with a letter or a digit; holds no dash, so `SSN-144` is three tokens |
-| `LIKE_NUMBER` | Any amount of punctuation before the first digit (`=42`, `>42`) and any of it between digits (`1\|2`, `3+4`); kept the punctuation after the last one (`1.`, `100%,`) | Starts with a digit, or with a sign where no letter or digit stands before the sign; joins over one full stop, one underscore, one dash or a grouping comma; ends with a number character or a percent sign |
+| `LIKE_NUMBER` | Any amount of punctuation before the first digit (`=42`, `>42`) and any of it between digits (`1\|2`, `3+4`); kept the punctuation after the last one (`1.`, `100%,`) | Starts with a digit, or with a sign where no letter or digit stands before the sign; joins over one full stop, one underscore, one dash or a comma before exactly three digits; ends with a number character or a percent sign |
 | `HASHTAG` | `#` and digits alone (`#21355871`) | Needs a letter |
 | `MENTION` | Took `@dana` out of `@dana@acme.com` | Not where an email address starts after the `@` |
 | What a matcher sees | Nothing before its token | One character before it, which tells a sign from a dash that joins |
-| `CURRENCY` amounts | Could start with any run of full stops and commas; one trailing full stop or comma dropped after a symbol | Start with a digit or one full stop; all trailing full stops and commas dropped |
+| `CURRENCY` amounts | Could start with any run of full stops and commas; one trailing full stop or comma dropped after a symbol; any digits and marks (`192.41.0.18 den`, `$05803947`) | Start with a digit or one full stop; all trailing full stops and commas dropped; written as an amount: groups of three between the first and the last, fifteen digits together at the most, no zero before another digit |
 | `CURRENCY` names | Codes and abbreviations matched in any case (`5 km`, `5 all`); a name could be followed by a digit or an apostrophe (`94 won't`) | Names in their common cases, codes and abbreviations only as written; no letter, digit or apostrophe after the name |
 | Currency list | Included the region names Abkhazia and Artsakh | Without them |
 | Time to lex | Quadratic on a long run of dashes, dots or underscores | Linear |

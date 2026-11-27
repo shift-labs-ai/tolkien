@@ -318,7 +318,6 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
             let is_sign = |c| matches!(c, '+' | '-' | '\u{2212}' | '\u{b1}');
             let always =
                 |c| is_full_stop(c) || is_connector_punctuation(c) || is_dash_punctuation(c);
-            let joins = |c| always(c) || is_comma(c);
             let digits = text.strip_prefix(is_sign).unwrap_or(text);
             require(
                 digits.starts_with(is_number),
@@ -326,50 +325,64 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
             )?;
             let number = digits.strip_suffix(is_percent_sign).unwrap_or(digits);
             require(
-                number.chars().all(|c| is_number(c) || joins(c)),
+                number
+                    .chars()
+                    .all(|c| is_number(c) || always(c) || is_comma(c)),
                 "holds a character a number cannot",
             )?;
             require(number.ends_with(is_number), "ends with a mark that joins")?;
-            // Between two marks stands a number character, and a comma
-            // stands after three of them at the most.
-            let mut group = 0;
+            // The groups of number characters between the marks, each
+            // with the mark before it.
+            let mut groups: Vec<(Option<char>, usize)> = vec![(None, 0)];
             for c in number.chars() {
                 if is_number(c) {
-                    group += 1;
-                    continue;
+                    groups.last_mut().expect("a first group").1 += 1;
+                } else {
+                    groups.push((Some(c), 0));
                 }
-                require(group > 0, "holds two marks together")?;
+            }
+            require(
+                groups.iter().all(|&(_, len)| len > 0),
+                "holds two marks together",
+            )?;
+            // A comma groups: three at the most before it, three after.
+            for pair in groups.windows(2) {
+                let grouped = pair[0].1 <= 3 && pair[1].1 == 3;
                 require(
-                    !is_comma(c) || group <= 3,
-                    "has a comma after more than three digits",
+                    !pair[1].0.is_some_and(is_comma) || grouped,
+                    "has a comma that does not group",
                 )?;
-                group = 0;
             }
             // What follows does not go on with the number.
-            let mut after = rest.chars();
-            let (next, second) = (after.next(), after.next());
-            let would_join = |c| always(c) || (is_comma(c) && group <= 3);
+            let last = groups.last().expect("a first group").1;
+            let after: Vec<char> = rest.chars().take(5).collect();
+            let numbers_after = after[after.len().min(1)..]
+                .iter()
+                .take_while(|&&c| is_number(c))
+                .count();
+            let next = after.first().copied();
             let goes_on = number.len() == digits.len()
                 && (next.is_some_and(is_number)
-                    || (next.is_some_and(would_join) && second.is_some_and(is_number)));
+                    || (next.is_some_and(always) && numbers_after > 0)
+                    || (next.is_some_and(is_comma) && last <= 3 && numbers_after == 3));
             require(!goes_on, "stops before the end of its run")
         }
         LIKE_EMAIL => {
-            require(text.is_ascii(), "is not ASCII")?;
             let (local, domain) = text.split_once('@').ok_or("has no @")?;
-            let local_char = |c: char| c.is_ascii_alphanumeric() || "_-.+".contains(c);
+            let local_char = |c: char| is_letter_or_digit(c) || "_-.+'".contains(c);
             require(
                 local.chars().all(local_char),
                 "has a bad character before the @",
             )?;
             require(
-                first.is_ascii_alphanumeric(),
+                is_letter_or_digit(first),
                 "does not start with a letter or a digit",
             )?;
             require(
-                local.len() <= 64,
+                local.chars().count() <= 64,
                 "has more than 64 characters before the @",
             )?;
+            require(domain.is_ascii(), "has a domain that is not ASCII")?;
             let (host, tld) = domain.split_once('.').ok_or("has no dot after the @")?;
             let host_char = |c: char| c.is_ascii_alphanumeric() || c == '-';
             require(
@@ -381,10 +394,11 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
                 "has an empty domain",
             )?;
             require(
-                tld.chars().all(|c| host_char(c) || c == '.'),
-                "has a bad character at its end",
-            )?;
-            require(last.is_ascii_alphanumeric(), "ends with punctuation")
+                tld.split(['.', '-']).all(|part| {
+                    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric())
+                }),
+                "has two marks together after its dot, or one at an end",
+            )
         }
         LIKE_URL => {
             let after = ["https://", "http://", "www."]
@@ -463,6 +477,9 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
                     "starts with neither a symbol nor an amount",
                 )?;
                 require(count(is_digit) > 0, "holds no digit")?;
+                let (number, _) =
+                    split_while(text, |c| is_digit(c) || is_full_stop(c) || is_comma(c));
+                amount_shape(number)?;
                 let glued = |c| is_letter_or_digit(c) || is_apostrophe(c);
                 require(
                     !next.is_some_and(glued),
@@ -476,7 +493,8 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
                     amount.chars().all(inside),
                     "holds a character an amount cannot",
                 )?;
-                require(is_digit(last), "ends with punctuation")
+                require(is_digit(last), "ends with punctuation")?;
+                amount_shape(amount)
             }
         }
         HASHTAG | MENTION => {
@@ -523,6 +541,33 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
         }
         other => Err(format!("is of the unknown kind {other}")),
     }
+}
+
+/// An amount is groups of digits between single marks, or a full stop and
+/// digits. Of three groups or more, the first has three digits at the most
+/// and those between the first and the last have three. The first has
+/// fifteen at the most, and no zero before another digit.
+fn amount_shape(amount: &str) -> Result<(), String> {
+    if let Some(fraction) = amount.strip_prefix(is_full_stop) {
+        return require(
+            !fraction.is_empty() && fraction.chars().all(is_digit),
+            "is a full stop and more than a fraction",
+        );
+    }
+    let groups: Vec<&str> = amount.split(|c| is_full_stop(c) || is_comma(c)).collect();
+    let lengths: Vec<usize> = groups.iter().map(|group| group.chars().count()).collect();
+    require(
+        lengths.iter().all(|&len| len > 0),
+        "holds two marks together",
+    )?;
+    require(lengths[0] <= 15, "has more than fifteen digits together")?;
+    require(
+        lengths[0] == 1 || !groups[0].starts_with('0'),
+        "starts with a zero before another digit",
+    )?;
+    let grouped = lengths.len() < 3
+        || (lengths[0] <= 3 && lengths[1..lengths.len() - 1].iter().all(|&len| len == 3));
+    require(grouped, "has groups that are not of three digits")
 }
 
 /// Three numbers with the same separator twice: year, month, day, or day

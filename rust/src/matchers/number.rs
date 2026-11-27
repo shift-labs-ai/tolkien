@@ -16,11 +16,12 @@ pub const LIKE_NUMBER: &str = "LIKE_NUMBER";
 ///
 /// It starts with a number character and is number characters, with one
 /// full stop, one connector, one dash or one comma between two of them. A
-/// comma joins where it groups or sets off a fraction: the digits before
-/// it, back to the mark before them, are at most three. So `1,000,000` and
-/// `12,5` are one number each, and `3853188075594270,588` is two with a
-/// comma between them. A percent sign right after the number is a part of
-/// it.
+/// comma joins where it groups: at most three digits stand before it, back
+/// to the mark before them, and exactly three after it. So `1,000,000` is
+/// one number, and `3853188075594270,588`, `147,83167` and `12,5` are two
+/// each with a comma between them: a comma also parts the fields of a
+/// list, and what starts after it starts a token. A percent sign right
+/// after the number is a part of it.
 ///
 /// A sign before the first number character is a part of the number where
 /// it is a sign: `-0.5`, `+15`, `x = -3`, `(+7)`. After a letter or a
@@ -44,9 +45,17 @@ pub(crate) fn is_sign(c: char) -> bool {
     matches!(c, '+' | '-' | '\u{2212}' | '\u{b1}')
 }
 
-/// The most digits a group has before a comma that groups or sets off a
-/// fraction.
-const MAX_GROUP: usize = 3;
+/// The digits of a group that a comma sets off: at most this many before
+/// the comma, and this many after it.
+const GROUP: usize = 3;
+
+/// True when the comma at the cursor groups: exactly [`GROUP`] number
+/// characters follow it.
+fn groups(cur: &Cursor<'_>) -> bool {
+    let mut ahead = cur.clone();
+    ahead.advance();
+    ahead.advance_while(is_number) == GROUP
+}
 
 impl Matcher for LikeNumber {
     fn kind(&self) -> &'static str {
@@ -74,13 +83,10 @@ impl Matcher for LikeNumber {
             return false;
         }
         loop {
-            let joins = |c: char| {
-                is_full_stop(c)
-                    || is_connector_punctuation(c)
-                    || is_dash_punctuation(c)
-                    || (is_comma(c) && group <= MAX_GROUP)
-            };
-            if !cur.followed_by(joins, is_number) {
+            let joins =
+                |c: char| is_full_stop(c) || is_connector_punctuation(c) || is_dash_punctuation(c);
+            let grouped = cur.peek().is_some_and(is_comma) && group <= GROUP && groups(cur);
+            if !grouped && !cur.followed_by(joins, is_number) {
                 break;
             }
             cur.advance();
@@ -145,8 +151,7 @@ mod tests {
             ("10_000_0", "10_000_0"),
             ("1,000", "1,000"),
             ("1,000,000", "1,000,000"),
-            ("1.000.000,00", "1.000.000,00"),
-            ("12,5", "12,5"),
+            ("1.000.000,000", "1.000.000,000"),
             ("10.5", "10.5"),
             ("0.1%", "0.1%"),
             ("0.1 ", "0.1"),
@@ -186,6 +191,13 @@ mod tests {
             ("4306,104.89.19.167", "4306"),
             ("756.5237.3748,24", "756.5237.3748"),
             ("200000,00", "200000"),
+            ("12,5", "12"),
+            ("1.000.000,00", "1.000.000"),
+            ("147,83167", "147"),
+            ("37,33:46", "37"),
+            ("105,3c:91", "105"),
+            ("1,000,00", "1,000"),
+            ("1,0000", "1"),
         ] {
             assert_eq!(LikeNumber.match_prefix(text), Some(expected), "{text:?}");
         }

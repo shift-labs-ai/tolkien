@@ -200,11 +200,12 @@ bun run dev -- -t "some text"   # the command, from source
   the mark before it or the value after it hides what starts there. A
   number takes no `=`, `>` or `,` before its first digit, a run of
   letters and digits no dash, a hashtag no number. A mark that joins the
-  parts of one value stays inside: a dash between two digits. Which is
+  parts of one value stays inside: a dash between two digits, a comma
+  before three digits. Which is
   which is measured, not argued, on two yardsticks that must both hold:
   `tools/evaluate.py` (a labelled value is one token: `docs/benchmarks.md`)
   and, in magpie's benchmark, the share of labelled values that start
-  and end where a base token does (99.5% after this rule, 96.5% before).
+  and end where a base token does (99.6% after this rule, 96.5% before).
 - **A matcher reads forward, and one character back.** Of what stands
   before the place it was created at, a cursor shows one character
   (`Cursor::before`): it tells a sign from a dash that joins. So a token

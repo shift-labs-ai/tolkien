@@ -36,8 +36,14 @@ static CURRENCIES: LazyLock<Trie> = LazyLock::new(|| {
 /// letter, digit or apostrophe may follow it, so `5 Centsless`, the start of
 /// `3L7gwx` and `94 won't` do not match.
 ///
-/// An amount is digits with full stops and commas between them, and may
-/// start with a full stop: `.50`.
+/// An amount is written as one: `5`, `1250.50`, `1,000,000`,
+/// `1.000.000,00`, `.50`. It is groups of digits with one full stop or
+/// comma between two of them. With three groups or more, the first has at
+/// most three digits and each one between the first and the last has
+/// three. The first has at most fifteen digits, and no zero before
+/// another digit. So `192.41.0.18 den` is an address and a word, and in
+/// `$05803947` and `$6205918475934479913` the sign stands alone before a
+/// number that is no amount.
 ///
 /// A name is matched in its
 /// [common cases](Trie::from_words_in_common_cases), a code or abbreviation
@@ -61,16 +67,41 @@ fn symbol_first(cur: &mut Cursor<'_>) -> bool {
     true
 }
 
-/// Digits with full stops and commas between them, after an optional full
-/// stop. Punctuation after the last digit is left out: "$5." is "$5" and the
-/// full stop of a sentence.
+/// The most digits of an amount with nothing that groups them.
+const MAX_DIGITS: usize = 15;
+/// The digits of a group between two marks.
+const GROUP: usize = 3;
+
+/// An amount, as [`Currency`] says one is written. Punctuation after the
+/// last digit is left out: "$5." is "$5" and the full stop of a sentence.
 fn amount(cur: &mut Cursor<'_>) -> bool {
-    cur.advance_if(is_full_stop);
-    if !cur.advance_if(is_digit) {
+    if cur.advance_if(is_full_stop) {
+        // `.50`: a fraction alone.
+        return cur.advance_while(is_digit) > 0
+            && !cur.followed_by(is_amount_punctuation, is_digit);
+    }
+    let zero = cur.peek() == Some('0');
+    let first = cur.advance_while(is_digit);
+    if first == 0 || first > MAX_DIGITS || (zero && first > 1) {
         return false;
     }
-    cur.advance_while2(is_amount_punctuation, is_digit);
-    cur.back_while(is_amount_punctuation);
+    let mut groups = 1;
+    let mut last = first;
+    while cur.followed_by(is_amount_punctuation, is_digit) {
+        // The group before this mark is the first of three or more, or
+        // stands between the first and the last.
+        let grouped = if groups == 1 {
+            first <= GROUP
+        } else {
+            last == GROUP
+        };
+        if groups >= 2 && !(grouped && first <= GROUP) {
+            return false;
+        }
+        cur.advance();
+        last = cur.advance_while(is_digit);
+        groups += 1;
+    }
     true
 }
 

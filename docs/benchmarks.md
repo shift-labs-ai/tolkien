@@ -116,6 +116,39 @@ number glued to a value or a word (206), a run of letters and digits
 that holds two values (194), an amount of money (131), a link (112), an
 email address (93) and a hashtag (63).
 
+### A comma, an email address and an amount
+
+Measured on 27 November 2026, on the same two yardsticks, after the
+rule above:
+
+| | Before | After |
+|---|---:|---:|
+| Values that start and end at a token's edge | 99.52% | 99.58% |
+| An email label that is one `LIKE_EMAIL` token, of 83,551 | 96.77% | 98.60% |
+| Values that a comma joins to a number beside them, of 588,708 | 245 | 76 |
+| `MASKEDNUMBER`, one token | 92.1% | 96.3% |
+
+- **A comma joins a number where it groups**, before exactly three
+  digits. Before, it joined wherever three digits at the most stood
+  before it, and took the first digit of what followed: the MAC address
+  of `Suite 105,3c:91:5b:af:78:29`, the code of `147,83167`. The cost is
+  the decimal comma: `12,5` is three tokens. No label fell by 0.3
+  points.
+- **An email address has letters of any script before its `@`** (1,451
+  labels of `jerom.bjönness@protonmail.com`), an apostrophe there (39),
+  and one dot or dash between the parts after its first dot, so that it
+  does not run on over `...` (60). Left: an address glued to the word
+  before it (186), a label with a space in it (113), `-Adresse` after
+  the domain (12).
+- **An amount of money is written as one.** `192.41.0.18 den` was an
+  amount in denars, and `$6205918475934479913` one of dollars. Left: a
+  number after `$` that could be an amount (`$9731377336`, 103), and a
+  number before a word that is also a currency (`92867 marks`, 232).
+
+Text in other scripts lexes 8% slower for it (434 MB/s from 473 on the
+Wikipedia articles): a word there is looked at once more, for the `@`
+after it.
+
 ## Tokens that claim a kind outside every label
 
 A token of a kind with no label of that kind under it. Some are real (the

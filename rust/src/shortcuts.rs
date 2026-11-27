@@ -19,9 +19,9 @@ use crate::cursor::Cursor;
 use crate::matcher::{ask, Matcher};
 use crate::matchers::{
     has_url_prefix, is_email_local_byte, local_part, month_may_follow, name_after_amount,
-    starts_with_month, AlphaNumericSequence, Date, Iso8601, LikeEmail, LikeNumber, LikeUrl, Time,
-    Word, ALPHA_NUMERIC_SEQUENCE, CURRENCY, LIKE_NUMBER, LINE_TERMINATION, SYMBOL, WHITE_SPACE,
-    WORD,
+    starts_with_month, AlphaNumericSequence, Currency, Date, Iso8601, LikeEmail, LikeNumber,
+    LikeUrl, Time, Word, ALPHA_NUMERIC_SEQUENCE, LIKE_NUMBER, LINE_TERMINATION, SYMBOL,
+    WHITE_SPACE, WORD,
 };
 use crate::unicode_tables as tables;
 
@@ -236,6 +236,23 @@ fn goes_on_to_an_at(byte: u8) -> bool {
     byte == b'@' || is_email_local_byte(byte)
 }
 
+/// True when what stands at byte offset `at` of `text`, after a run of
+/// letters, may go on to the `@` of an email address: the `@`, a sign of a
+/// local part, or a digit of any script. Most words stand before white
+/// space, and are not read a second time for an address.
+#[inline]
+fn may_reach_an_at(text: &str, at: usize) -> bool {
+    match text.as_bytes().get(at) {
+        Some(&byte) if byte.is_ascii() => goes_on_to_an_at(byte),
+        Some(_) => high_at(text, at).1 & tables::DECIMAL_DIGIT != 0,
+        None => false,
+    }
+}
+
+/// The most full stops and commas of a run of digits that the shortcut for
+/// a number reads through.
+const MAX_POINTS: usize = 16;
+
 /// The token at byte offset `start` of `text`, where an ASCII digit stands.
 ///
 /// It starts with a number: digits with full stops and commas between
@@ -255,8 +272,16 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
     };
     let digits = digits_at(0);
     let mut run = digits;
+    let mut points = 0;
     while bytes.get(run).is_some_and(|&byte| is_point(byte)) {
         run += 1 + digits_at(run + 1);
+        points += 1;
+        // A list of numbers with commas between them is a token each: read
+        // whole at each of them, a long one takes quadratic time. No rule
+        // below is about a run of so many parts.
+        if points > MAX_POINTS {
+            return None;
+        }
     }
     // A number does not end with a full stop or a comma.
     let amount = run
@@ -297,8 +322,8 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
     let is_marker = |byte: Option<&u8>| matches!(byte, Some(b'a' | b'A' | b'p' | b'P'));
     let marker = is_marker(bytes.get(run)) || (next == Some(b' ') && is_marker(bytes.get(run + 1)));
     let time = run == digits && digits <= 2 && (next == Some(b':') || marker);
-    // `LikeEmail`: the bytes of a local part, up to an `@`.
-    let email = next.is_some_and(goes_on_to_an_at) && local_part(bytes).is_some();
+    // `LikeEmail`: a local part, up to an `@`.
+    let email = next.is_some_and(goes_on_to_an_at) && local_part(&text[start..]).is_some();
     // `AlphaNumericSequence`: digits, and letters after them or after
     // underscores.
     let sequence = next.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_');
@@ -314,10 +339,11 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
         .or_else(|| ask_if(numeric_date || month_date, &Date))
         .or_else(|| ask_if(time, &Time))
         .or_else(|| ask_if(email, &LikeEmail))
+        // `Currency`: an amount, and then a name. Where a name follows
+        // the run, the matcher says whether the run is an amount.
         .or_else(|| {
-            // `Currency`: the same number, and then a name.
             let mut cur = Cursor::at(text, start + amount);
-            name_after_amount(&mut cur).then(|| (CURRENCY, cur.pos()))
+            ask_if(name_after_amount(&mut cur), &Currency)
         })
         .or_else(|| ask_if(sequence, &AlphaNumericSequence))
         .or_else(|| {
@@ -367,7 +393,12 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
                 return Some((WORD, start + len));
             }
             let next = bytes.get(len).copied();
-            if next.is_some_and(goes_on_to_an_at) && local_part(bytes).is_some() {
+            // The letters of a local part go on in any script.
+            let letters = match next {
+                Some(byte) if !byte.is_ascii() => len + letters_of_any_script(text, start + len),
+                _ => len,
+            };
+            if may_reach_an_at(text, start + letters) && local_part(&text[start..]).is_some() {
                 if let Some(email) = ask(&LikeEmail, text, start) {
                     return Some(email);
                 }
@@ -377,7 +408,7 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
                     return Some(url);
                 }
             }
-            word(text, start, len)
+            word(text, start, letters)
         }
         // Only `WhiteSpace` starts with a space or a tab, and it takes the
         // line breaks that follow as well.
@@ -413,9 +444,16 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
                 // but `Symbol` starts with a character of some class.
                 Some((SYMBOL, start + c.len_utf8()))
             } else if classes & tables::LETTER != 0 {
-                // Only `Word`, `AlphaNumericSequence` and `Letter` start
-                // with a letter outside ASCII.
-                word(text, start, 0)
+                // Only `LikeEmail`, `Word`, `AlphaNumericSequence` and
+                // `Letter` start with a letter outside ASCII, in that
+                // order.
+                let letters = letters_of_any_script(text, start);
+                if may_reach_an_at(text, start + letters) && local_part(&text[start..]).is_some() {
+                    if let Some(email) = ask(&LikeEmail, text, start) {
+                        return Some(email);
+                    }
+                }
+                word(text, start, letters)
             } else {
                 None
             }
