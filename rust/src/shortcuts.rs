@@ -36,8 +36,8 @@ enum Byte {
     Break,
     /// A mark that ends a word: `. , : ? !`.
     Termination,
-    /// A mark that goes on with a word or with a run of letters and digits:
-    /// a dash, an underscore, an apostrophe.
+    /// A mark that goes on with a word (a dash, an apostrophe) or with a run
+    /// of letters and digits (an underscore).
     Joiner,
     /// Any other mark, and a control character.
     Mark,
@@ -48,7 +48,8 @@ enum Byte {
 }
 
 /// The classes of the marks that go on with a word or with a run of letters
-/// and digits.
+/// and digits. Which of the two a mark goes on with is for the matchers to
+/// say.
 const JOINERS: u32 = tables::DASH | tables::UNDERSCORE | tables::APOSTROPHE;
 
 const BYTES: [Byte; 256] = {
@@ -323,7 +324,7 @@ fn number(text: &str, start: usize) -> Option<(&'static str, usize)> {
             // `LikeNumber`: the digits alone, where no mark that joins a
             // number or ends one stands after them.
             let plain = run == digits
-                && !next.is_some_and(|byte| matches!(byte, b'.' | b',' | b'_' | b'%'));
+                && !next.is_some_and(|byte| matches!(byte, b'.' | b',' | b'_' | b'-' | b'%'));
             if plain {
                 Some((LIKE_NUMBER, start + digits))
             } else {
@@ -393,16 +394,16 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
             if ONLY_A_SYMBOL[first as usize] {
                 return Some((SYMBOL, start + 1));
             }
-            // `Currency` needs a digit after a full stop: anything else
-            // next rules it out, and the stop is a symbol. A hashtag, a
-            // mention and a currency sign are left to their matchers.
-            let no_amount = !bytes
+            // A full stop starts an amount of money, and a sign a number,
+            // only where a digit comes next: anything else rules both out,
+            // and the mark is a symbol. Before a digit, `LikeNumber` says
+            // itself what stands before the sign. A hashtag, a mention and
+            // a currency sign are left to their matchers.
+            let no_digit_next = !bytes
                 .get(1)
                 .is_some_and(|&next| next >= 128 || BYTES[next as usize] == Byte::Digit);
-            // A sign: `LikeNumber` needs a digit right after it, and says
-            // itself what stands before it.
             let stop_or_sign = matches!(first, b'.' | b'-' | b'+');
-            (stop_or_sign && no_amount).then_some((SYMBOL, start + 1))
+            (stop_or_sign && no_digit_next).then_some((SYMBOL, start + 1))
         }
         Byte::Digit => number(text, start),
         Byte::High => {

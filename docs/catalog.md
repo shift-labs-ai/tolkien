@@ -6,7 +6,10 @@ written down. This table says which, and where the matcher departs from
 its source. It is the `source` of each `Entry` in `rust/src/catalog.rs`,
 and a test keeps the two the same.
 
-The sources were read on 24 November 2026. A vendor changes its token
+The sources were read on 24 November 2026, and those of `HTTP_COOKIE`,
+`URI_WITH_PASSWORD`, `CH_AHV`, `DE_PENSION_NUMBER`, `FR_NIR`, `UK_NINO`,
+`UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4` and `ISIN` on
+27 November 2026. A vendor changes its token
 formats without notice: GitHub says its tokens may grow to 255 characters,
 which is why no length here is exact where a vendor gives none.
 
@@ -20,10 +23,12 @@ which is why no length here is exact where a vendor gives none.
 | `NPM_TOKEN` | GitHub Changelog, npm has a new access token format (2021): the prefix, and the format of GitHub's tokens |
 | `JWT` | RFC 7519 and RFC 7515: three base64url parts; a JSON object in base64url starts with `eyJ`; an unsecured JWT has an empty signature (RFC 7519, section 6) |
 | `PEM_HEADER` | RFC 7468, section 3: a label does not start or end with a space, and holds no two together. The standard allows any printable character but a hyphen in it, and a hyphen between words; the labels in use are words in capitals and digits |
+| `HTTP_COOKIE` | RFC 6265, section 4.1.1, for the value and the attributes; `SameSite` from RFC 6265bis and `Partitioned` from CHIPS. A name is letters, digits, `_`, `.` and `-`, fewer marks than the standard's token has. A cookie with no attribute is a name, `=` and a value, which anything is, and is not taken |
 | `CIDR` | RFC 4632, section 3.1: a prefix length from 0 to 32 |
 | `IPV4` | RFC 3986, section 3.2.2, `IPv4address` |
 | `IPV6` | RFC 4291, section 2.2. A zone after `%` (RFC 4007) is not read |
 | `MAC_ADDRESS` | IEEE 802 as summarised in Wikipedia, MAC address: hyphens or colons between pairs, or the three groups of four that Cisco writes. Twelve hex digits with no separator are not taken |
+| `URI_WITH_PASSWORD` | RFC 3986, section 3.2.1, `userinfo`, where the `user:password` form is described and deprecated; database and broker addresses still carry it |
 | `URI` | RFC 3986 for the characters; the IANA registry of URI schemes for the schemes. `ftps`, `s3`, `gs`, `amqp`, `amqps`, `mysql`, `postgres`, `postgresql` and `mongodb+srv` are not registered and are taken because they are in use |
 | `UUID` | RFC 9562, section 4 |
 | `ETHEREUM_ADDRESS` | ERC-55: `0x` and 40 hex digits in any case. The checksum in the case of the letters is not checked |
@@ -38,8 +43,16 @@ which is why no length here is exact where a vendor gives none.
 | `ISBN` | The ISBN Users' Manual as summarised in Wikipedia, ISBN: 13 digits in five parts after `978` or `979`, or 10 in four parts with a check character that may be `X` |
 | `IMEI` | 3GPP TS 23.003 as summarised in Wikipedia, International Mobile Equipment Identity: `AA-BBBBBB-CCCCCC-D`, and `-EE` for an IMEISV |
 | `US_SSN` | Social Security Administration, as summarised in Wikipedia, Social Security number: `AAA-GG-SSSS` and the numbers never assigned |
+| `CH_AHV` | Federal Social Insurance Office, Die AHV-Nummer: 13 digits that start with the country code 756. The groups of 3, 4, 4 and 2 with full stops are how an insurance card prints it; without them it is any number of 13 digits and is not taken. The last digit is a check digit, which is not computed |
+| `DE_PENSION_NUMBER` | § 147 SGB VI and § 2 VKVV: the area number of the insurer, day, month and year of birth in two digits each, the first letter of the name at birth, a serial number and a check digit. The day is not checked: it is 00 where it is not known, and 32 or 64 more where the serial numbers of a day ran out. The check digit is not computed |
+| `FR_NIR` | INSEE, Comment est constitué mon NIR, and décret n° 82-103, article 4: sex, year and month of birth, place of birth in five characters (a department of two digits, or `2A` and `2B` for Corsica, and a commune), an order of three digits, and a key of two. The month is not checked: codes from 20 up stand for one that is not known. Written without spaces it is 13 or 15 digits, which is any number, and is not taken; the key is not computed |
+| `UK_NINO` | HM Revenue and Customs, National Insurance Manual NIM39110: two prefix letters, six digits and a suffix `A` to `D`. `D`, `F`, `I`, `Q`, `U` and `V` stand in neither prefix letter, and `O` not in the second; the prefixes that are never issued (`BG`, `GB`, `NK`, `KN`, `TN`, `NT`, `ZZ`) are not left out |
+| `UK_POSTCODE` | Royal Mail, the Postcode Address File, as summarised in Wikipedia, Postcodes in the United Kingdom: the six forms `A9 9AA`, `A99 9AA`, `A9A 9AA`, `AA9 9AA`, `AA99 9AA` and `AA9A 9AA`. Which letters stand where is not checked, and an outward code alone is not taken |
+| `UK_VEHICLE_REGISTRATION` | Driver and Vehicle Licensing Agency, INF104, section 3, the format in use since 1 September 2001: a memory tag of two letters, an age identifier of two digits and three letters at random. `I`, `Q` and `Z` stand in no memory tag, and `I` and `Q` in no registration of this format. Which tags and age identifiers are issued is not checked, and the older formats are not taken |
+| `US_ZIP_PLUS_4` | United States Postal Service, Domestic Mail Manual 602, section 1.8.2: five digits, a hyphen and four digits. Five digits alone are any number and are not taken |
 | `CARD_NUMBER` | ISO/IEC 7812 as summarised in Wikipedia, Payment card number: 8 to 19 digits. 13 to 19 are taken, the lengths the card networks issue |
 | `IBAN` | ISO 13616 as summarised in Wikipedia, International Bank Account Number: up to 34 characters, 15 at the least, printed in groups of four |
+| `ISIN` | ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is not computed. The country code is not checked against ISO 3166 |
 | `BITCOIN_ADDRESS` | Bitcoin Wiki, Invoice address, for the 26 to 35 base58 characters; BIP 173 and BIP 350 for bech32 |
 | `CASHTAG` | twitter-text, the cashtag rule. Twitter takes any case; capitals alone are taken here, since `$path` is more often a variable |
 | `COORDINATES` | ISO 6709, decimal degrees. The brackets and the count of decimals are what sets a pair apart from two numbers |
@@ -61,13 +74,21 @@ which is why no length here is exact where a vendor gives none.
 - **The Social Security Administration's own page** on the numbers it
   never assigns refused the request; the rule is taken from Wikipedia's
   summary of it.
-- **ISO and 3GPP standards** (IBAN, card numbers, ISBN, IMEI, coordinates)
-  are not free to read. Their rules are taken from Wikipedia's summaries.
+- **ISO and 3GPP standards** (IBAN, ISIN, card numbers, ISBN, IMEI,
+  coordinates) are not free to read. Their rules are taken from
+  Wikipedia's summaries.
+- **A national number for every country.** The four here are those the
+  benchmark's texts hold. Each has a law or an agency's page that says
+  its form; a number with no form of its own, such as nine digits, is
+  not a catalog entry.
 
 ## What a form cannot say
 
 A matcher checks shape. These have a check of their own that a caller can
 run on the token: the Luhn digit of a card number and of an IMEI, the
-mod-97 check of an IBAN, the check digit of an ISBN, the checksum in the
-case of an Ethereum address, the checksum of a Bitcoin address, and the
-checksum in the last six characters of a GitHub token.
+mod-97 check of an IBAN, the check digit of an ISBN and of an ISIN, the
+checksum in the case of an Ethereum address, the checksum of a Bitcoin
+address, the checksum in the last six characters of a GitHub token, the
+EAN-13 digit of a Swiss AHV number, the check digit of a German pension
+number (§ 2 (6) VKVV) and the key of a French NIR, which is 97 less the
+number modulo 97.

@@ -395,6 +395,98 @@ impl Matcher for Uri {
     }
 }
 
+/// An address whose authority starts with a user's name and a password:
+/// `scheme://user:password@` and then what a URL goes on with.
+struct UriWithPassword;
+
+/// The most characters of a scheme, of a user's name and of a password. The
+/// limits bound the work where no `@` follows.
+const MAX_SCHEME: usize = 16;
+const MAX_USER: usize = 64;
+const MAX_PASSWORD: usize = 128;
+
+impl Matcher for UriWithPassword {
+    fn kind(&self) -> &'static str {
+        URI_WITH_PASSWORD
+    }
+
+    fn can_start(&self, first: char) -> bool {
+        first.is_ascii_lowercase()
+    }
+
+    fn matches(&self, cur: &mut Cursor<'_>) -> bool {
+        let bytes = cur.rest().as_bytes();
+        let run = |from: usize, most: usize, of: fn(u8) -> bool| {
+            let rest = bytes.get(from..).unwrap_or_default();
+            rest.iter().take(most + 1).take_while(|&&b| of(b)).count()
+        };
+        let scheme = run(0, MAX_SCHEME, |b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'.' | b'-')
+        });
+        if !(2..=MAX_SCHEME).contains(&scheme) || !bytes[scheme..].starts_with(b"://") {
+            return false;
+        }
+        // The user's name may be empty: `redis://:password@host`.
+        let user_at = scheme + 3;
+        let user = run(user_at, MAX_USER, |b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-' | b'~')
+        });
+        if user > MAX_USER || bytes.get(user_at + user) != Some(&b':') {
+            return false;
+        }
+        // A password holds no slash, so a port and a path are not one, and
+        // is not digits alone, as a port before an `@` in a path is.
+        let password_at = user_at + user + 1;
+        let password = run(password_at, MAX_PASSWORD, |b| {
+            b.is_ascii_graphic() && !matches!(b, b'/' | b'@' | b'"' | b'\'' | b'<' | b'>')
+        });
+        if !(1..=MAX_PASSWORD).contains(&password) {
+            return false;
+        }
+        let at = password_at + password;
+        if bytes[password_at..at].iter().all(u8::is_ascii_digit) || bytes.get(at) != Some(&b'@') {
+            return false;
+        }
+        cur.set_pos(cur.pos() + at + 1);
+        cur.peek().is_some_and(is_letter_or_digit) && rest_of_address(cur)
+    }
+}
+
+/// A cookie with its attributes: a name, `=`, and then the value and the
+/// attributes, which a [`Pattern`] reads.
+///
+/// The name is read here, on bytes: a cookie starts as any word does, so
+/// the matcher is asked at every word, and nearly every word is refused at
+/// the character after it, which is no `=`.
+struct HttpCookie(Pattern);
+
+/// The most characters of a cookie's name.
+const MAX_COOKIE_NAME: usize = 128;
+
+impl Matcher for HttpCookie {
+    fn kind(&self) -> &'static str {
+        HTTP_COOKIE
+    }
+
+    fn can_start(&self, first: char) -> bool {
+        first.is_ascii_alphanumeric() || first == '_'
+    }
+
+    fn matches(&self, cur: &mut Cursor<'_>) -> bool {
+        let bytes = cur.rest().as_bytes();
+        let name = bytes
+            .iter()
+            .take(MAX_COOKIE_NAME + 1)
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+            .count();
+        if !(1..=MAX_COOKIE_NAME).contains(&name) || bytes.get(name) != Some(&b'=') {
+            return false;
+        }
+        cur.set_pos(cur.pos() + name + 1);
+        self.0.matches(cur)
+    }
+}
+
 /// The characters of the data part of a bech32 address (BIP 173): letters
 /// and digits without `1`, `b`, `i` and `o`.
 const BECH32: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -472,6 +564,26 @@ pub const ETHEREUM_ADDRESS: &str = "ETHEREUM_ADDRESS";
 pub const CASHTAG: &str = "CASHTAG";
 /// Kind of United States social security numbers.
 pub const US_SSN: &str = "US_SSN";
+/// Kind of Swiss social insurance numbers (AHV, AVS).
+pub const CH_AHV: &str = "CH_AHV";
+/// Kind of German pension insurance numbers.
+pub const DE_PENSION_NUMBER: &str = "DE_PENSION_NUMBER";
+/// Kind of French social security numbers (NIR).
+pub const FR_NIR: &str = "FR_NIR";
+/// Kind of United Kingdom National Insurance numbers.
+pub const UK_NINO: &str = "UK_NINO";
+/// Kind of United Kingdom postcodes.
+pub const UK_POSTCODE: &str = "UK_POSTCODE";
+/// Kind of United Kingdom vehicle registrations.
+pub const UK_VEHICLE_REGISTRATION: &str = "UK_VEHICLE_REGISTRATION";
+/// Kind of United States ZIP+4 codes.
+pub const US_ZIP_PLUS_4: &str = "US_ZIP_PLUS_4";
+/// Kind of securities' numbers (ISIN).
+pub const ISIN: &str = "ISIN";
+/// Kind of cookies with their attributes, as a `Set-Cookie` header has them.
+pub const HTTP_COOKIE: &str = "HTTP_COOKIE";
+/// Kind of addresses that hold a user's name and password.
+pub const URI_WITH_PASSWORD: &str = "URI_WITH_PASSWORD";
 /// Kind of telephone numbers.
 pub const PHONE_NUMBER: &str = "PHONE_NUMBER";
 /// Kind of pairs of a latitude and a longitude.
@@ -730,6 +842,72 @@ const ENTRIES: &[Entry] = &[
             )
         },
     },
+    // A cookie starts as any word does, and is asked at every one.
+    Entry {
+        kind: HTTP_COOKIE,
+        group: Group::Secrets,
+        summary: "A cookie as a `Set-Cookie` header gives it: `name=value` and one attribute or more after semicolons, of `Path`, `Domain`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite` and `Partitioned`",
+        source: "RFC 6265, section 4.1.1, for the value and the attributes; `SameSite` from RFC 6265bis and `Partitioned` from CHIPS. A name is letters, digits, `_`, `.` and `-`, fewer marks than the standard's token has. A cookie with no attribute is a name, `=` and a value, which anything is, and is not taken",
+        matches: &[
+            ("session=ab12cd34; Path=/; HttpOnly; Secure", "session=ab12cd34; Path=/; HttpOnly; Secure"),
+            ("sid=s%3Aq8Gd0Zx.N2v7; Domain=.example.net; Expires=Fri, 15 Jul 2028 10:00:00 GMT.", "sid=s%3Aq8Gd0Zx.N2v7; Domain=.example.net; Expires=Fri, 15 Jul 2028 10:00:00 GMT"),
+            ("tz=GMT+1;path=/;max-age=31536000 |", "tz=GMT+1;path=/;max-age=31536000"),
+        ],
+        rejects: &["session=ab12cd34", "a=1; b=2; c=3", "session=ab12cd34; Pathway=/", "=x; Path=/", "session; Path=/"],
+        build: || {
+            // RFC 6265: a cookie-octet is a printing ASCII character but a
+            // space, a quote, a comma, a semicolon and a backslash.
+            let octet = || {
+                Class::chars("!")
+                    | Class::range('#', '+')
+                    | Class::range('-', ':')
+                    | Class::range('<', '[')
+                    | Class::range(']', '~')
+            };
+            let two = || Step::exactly(2, digit());
+            let attribute = || {
+                Step::either([
+                    vec![
+                        words(&["Expires=", "expires=", "EXPIRES="]),
+                        Step::exactly(3, upper() | lower()),
+                        text(", "),
+                        two(),
+                        Step::one(Class::chars(" -")),
+                        Step::exactly(3, upper() | lower()),
+                        Step::one(Class::chars(" -")),
+                        Step::between(2, 4, digit()),
+                        text(" "),
+                        two(),
+                        text(":"),
+                        two(),
+                        text(":"),
+                        two(),
+                        text(" GMT"),
+                    ],
+                    vec![
+                        words(&[
+                            "Path=", "path=", "PATH=", "Domain=", "domain=", "DOMAIN=",
+                            "Max-Age=", "max-age=", "MAX-AGE=", "SameSite=", "samesite=",
+                            "SAMESITE=",
+                        ]),
+                        Step::run(octet()),
+                    ],
+                    vec![
+                        words(&[
+                            "HttpOnly", "httponly", "HTTPONLY", "Secure", "secure", "SECURE",
+                            "Partitioned", "partitioned",
+                        ]),
+                        Step::not(letter_or_digit() | Class::chars("=")),
+                    ],
+                ])
+            };
+            let next = || vec![text(";"), Step::optional([text(" ")]), attribute()];
+            let mut after_the_name = vec![Step::between(0, 4096, octet())];
+            after_the_name.extend(next());
+            after_the_name.push(Step::repeat(16, next()));
+            Box::new(HttpCookie(Pattern::new(HTTP_COOKIE, after_the_name)))
+        },
+    },
     // Network.
     Entry {
         kind: CIDR,
@@ -844,6 +1022,28 @@ const ENTRIES: &[Entry] = &[
             )
         },
     },
+    // Before `URI`, and so before the built-in `LIKE_URL`: both take the
+    // same address and do not say that it holds a password.
+    Entry {
+        kind: URI_WITH_PASSWORD,
+        group: Group::Secrets,
+        summary: "An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone",
+        source: "RFC 3986, section 3.2.1, `userinfo`, where the `user:password` form is described and deprecated; database and broker addresses still carry it",
+        matches: &[
+            ("postgres://reporter:Quiet-Harbor-44@db.example:5432/app.", "postgres://reporter:Quiet-Harbor-44@db.example:5432/app"),
+            ("redis://:p%40ss%21word9@cache:6379 x", "redis://:p%40ss%21word9@cache:6379"),
+            ("https://dana:hunter2@files.example/a)", "https://dana:hunter2@files.example/a"),
+        ],
+        rejects: &[
+            "postgres://db.example:5432/app",
+            "http://host:8080/a@b",
+            "ftp://host:2121@x",
+            "ssh://git@host.example/repo.git",
+            "https://example.com/path:with@colon",
+            "x://a:b@c",
+        ],
+        build: || Box::new(UriWithPassword),
+    },
     Entry {
         kind: URI,
         group: Group::Network,
@@ -853,7 +1053,7 @@ const ENTRIES: &[Entry] = &[
             ("ssh://git@host.example/repo.git.", "ssh://git@host.example/repo.git"),
             ("mailto:dana@acme.com, or", "mailto:dana@acme.com"),
             ("s3://bucket/key?x=1", "s3://bucket/key?x=1"),
-            ("postgres://user:pw@db:5432/app)", "postgres://user:pw@db:5432/app"),
+            ("postgres://db:5432/app)", "postgres://db:5432/app"),
             ("file:///etc/hosts", "file:///etc/hosts"),
             ("s3://bucket/a_(b)) and", "s3://bucket/a_(b)"),
             ("tel:+15550109999.", "tel:+15550109999"),
@@ -1262,6 +1462,183 @@ const ENTRIES: &[Entry] = &[
             )
         },
     },
+    // National numbers and codes with a form of their own. Each starts
+    // where a number or a word in capitals does.
+    Entry {
+        kind: CH_AHV,
+        group: Group::Personal,
+        summary: "`756`, four digits, four digits and two, joined by full stops",
+        source: "Federal Social Insurance Office, Die AHV-Nummer: 13 digits that start with the country code 756. The groups of 3, 4, 4 and 2 with full stops are how an insurance card prints it; without them it is any number of 13 digits and is not taken. The last digit is a check digit, which is not computed",
+        matches: &[("756.1234.5678.97", "756.1234.5678.97"), ("756.9217.0769.85.", "756.9217.0769.85")],
+        rejects: &["756.1234.5678.9", "757.1234.5678.97", "756.1234.5678.971", "756.1234.5678.97.1", "756-1234-5678-97"],
+        build: || {
+            let of = |count| Step::exactly(count, digit());
+            pattern(
+                CH_AHV,
+                [
+                    text("756."),
+                    of(4),
+                    text("."),
+                    of(4),
+                    text("."),
+                    of(2),
+                    Step::not_before([text("."), Step::one(digit())]),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: DE_PENSION_NUMBER,
+        group: Group::Personal,
+        summary: "Two digits, six for a date of birth with a month up to 12, a capital, two digits and one, with single spaces between the parts or none",
+        source: "§ 147 SGB VI and § 2 VKVV: the area number of the insurer, day, month and year of birth in two digits each, the first letter of the name at birth, a serial number and a check digit. The day is not checked: it is 00 where it is not known, and 32 or 64 more where the serial numbers of a day ran out. The check digit is not computed",
+        matches: &[("65170839J088", "65170839J088"), ("65 170839 J 08 8.", "65 170839 J 08 8"), ("04000043F651", "04000043F651")],
+        rejects: &["65170839j088", "6517083J088", "65171339J088", "6541239J008", "65170839J0889", "65170839JK88"],
+        build: || {
+            let space = || Step::optional([text(" ")]);
+            pattern(
+                DE_PENSION_NUMBER,
+                [
+                    Step::exactly(2, digit()),
+                    space(),
+                    Step::exactly(2, digit()),
+                    // A month in two digits: 00 where it is not known.
+                    Step::either([
+                        [text("0"), Step::one(digit())],
+                        [text("1"), Step::one(Class::chars("012"))],
+                    ]),
+                    Step::exactly(2, digit()),
+                    space(),
+                    Step::one(upper()),
+                    space(),
+                    Step::exactly(2, digit()),
+                    space(),
+                    Step::one(digit()),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: FR_NIR,
+        group: Group::Personal,
+        summary: "`1` or `2`, then two digits for a year, two for a month, two for a department, three for a commune and three for an order, with single spaces between the parts, and a key of two digits after them or not",
+        source: "INSEE, Comment est constitué mon NIR, and décret n° 82-103, article 4: sex, year and month of birth, place of birth in five characters (a department of two digits, or `2A` and `2B` for Corsica, and a commune), an order of three digits, and a key of two. The month is not checked: codes from 20 up stand for one that is not known. Written without spaces it is 13 or 15 digits, which is any number, and is not taken; the key is not computed",
+        matches: &[("1 21 12 77 131 232 50", "1 21 12 77 131 232 50"), ("2 91 03 2A 004 127.", "2 91 03 2A 004 127")],
+        rejects: &["3 21 12 77 131 232", "1 21 1 77 131 232 50", "1 21 12 77 131 23", "121127713123250", "1 21 12 77 131 2321", "1 21 12 2C 131 232"],
+        build: || {
+            let of = |count| Step::exactly(count, digit());
+            pattern(
+                FR_NIR,
+                [
+                    Step::one(Class::chars("12")),
+                    text(" "),
+                    of(2),
+                    text(" "),
+                    of(2),
+                    text(" "),
+                    Step::either([vec![words(&["2A", "2B"])], vec![of(2)]]),
+                    text(" "),
+                    of(3),
+                    text(" "),
+                    of(3),
+                    Step::optional([text(" "), of(2), Step::not(digit())]),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: UK_NINO,
+        group: Group::Personal,
+        summary: "Two capitals, six digits in pairs and one of `A` to `D`, with single spaces between the parts or none; the capitals are those the numbers are issued with",
+        source: "HM Revenue and Customs, National Insurance Manual NIM39110: two prefix letters, six digits and a suffix `A` to `D`. `D`, `F`, `I`, `Q`, `U` and `V` stand in neither prefix letter, and `O` not in the second; the prefixes that are never issued (`BG`, `GB`, `NK`, `KN`, `TN`, `NT`, `ZZ`) are not left out",
+        matches: &[("AB 12 34 56 C", "AB 12 34 56 C"), ("AB123456C.", "AB123456C"), ("JG 103759 A", "JG 103759 A")],
+        rejects: &["AB 12 34 56 E", "DB 12 34 56 C", "AO 12 34 56 C", "AB 12 34 5 C", "ab 12 34 56 c", "AB 12 34 56 CD", "AB1234567C"],
+        build: || {
+            let space = || Step::optional([text(" ")]);
+            let pair = || Step::exactly(2, digit());
+            pattern(
+                UK_NINO,
+                [
+                    Step::one(Class::chars("ABCEGHJKLMNOPRSTWXYZ")),
+                    Step::one(Class::chars("ABCEGHJKLMNPRSTWXYZ")),
+                    space(),
+                    pair(),
+                    space(),
+                    pair(),
+                    space(),
+                    pair(),
+                    space(),
+                    Step::one(Class::range('A', 'D')),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: UK_POSTCODE,
+        group: Group::Personal,
+        summary: "An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals",
+        source: "Royal Mail, the Postcode Address File, as summarised in Wikipedia, Postcodes in the United Kingdom: the six forms `A9 9AA`, `A99 9AA`, `A9A 9AA`, `AA9 9AA`, `AA99 9AA` and `AA9A 9AA`. Which letters stand where is not checked, and an outward code alone is not taken",
+        matches: &[("SW1A 1AA", "SW1A 1AA"), ("M1 1AE.", "M1 1AE"), ("B33 8TH,", "B33 8TH"), ("CR26XH", "CR26XH"), ("DN55 1PT", "DN55 1PT")],
+        rejects: &["SW1A 1A", "SW1A 1AAA", "sw1a 1aa", "SW1A  1AA", "S 1AA", "SWA1 1AA", "M1 1AE2"],
+        build: || {
+            let inward = || vec![Step::optional([text(" ")]), Step::one(digit()), Step::exactly(2, upper())];
+            let mut longer = vec![Step::one(digit() | upper())];
+            longer.extend(inward());
+            pattern(
+                UK_POSTCODE,
+                [
+                    Step::between(1, 2, upper()),
+                    Step::one(digit()),
+                    Step::either([longer, inward()]),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: UK_VEHICLE_REGISTRATION,
+        group: Group::Personal,
+        summary: "Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q`",
+        source: "Driver and Vehicle Licensing Agency, INF104, section 3, the format in use since 1 September 2001: a memory tag of two letters, an age identifier of two digits and three letters at random. `I`, `Q` and `Z` stand in no memory tag, and `I` and `Q` in no registration of this format. Which tags and age identifiers are issued is not checked, and the older formats are not taken",
+        matches: &[("BD51 SMR", "BD51 SMR"), ("KC45ORL.", "KC45ORL"), ("AB76 CDZ", "AB76 CDZ")],
+        rejects: &["BD5 SMR", "BD51 SM", "BD51 SMRT", "bd51 smr", "BD51  SMR", "B51 SMR", "ZB51 SMR", "BD51 SQR", "IB51 SMR"],
+        build: || {
+            pattern(
+                UK_VEHICLE_REGISTRATION,
+                [
+                    Step::exactly(2, Class::chars("ABCDEFGHJKLMNOPRSTUVWXY")),
+                    Step::exactly(2, digit()),
+                    Step::optional([text(" ")]),
+                    Step::exactly(3, Class::chars("ABCDEFGHJKLMNOPRSTUVWXYZ")),
+                    end(),
+                ],
+            )
+        },
+    },
+    Entry {
+        kind: US_ZIP_PLUS_4,
+        group: Group::Personal,
+        summary: "Five digits, a dash and four digits",
+        source: "United States Postal Service, Domestic Mail Manual 602, section 1.8.2: five digits, a hyphen and four digits. Five digits alone are any number and are not taken",
+        matches: &[("76865-6332", "76865-6332"), ("26629-4996.", "26629-4996")],
+        rejects: &["76865-633", "76865-63321", "7686-6332", "76865-6332-1", "76865 6332"],
+        build: || {
+            pattern(
+                US_ZIP_PLUS_4,
+                [
+                    Step::exactly(5, digit()),
+                    text("-"),
+                    Step::exactly(4, digit()),
+                    Step::not_before([text("-"), Step::one(digit())]),
+                    end(),
+                ],
+            )
+        },
+    },
     Entry {
         kind: CARD_NUMBER,
         group: Group::Finance,
@@ -1324,6 +1701,28 @@ const ENTRIES: &[Entry] = &[
                     ],
                 )
                 .with_count(body(), 15, 34),
+            )
+        },
+    },
+    Entry {
+        kind: ISIN,
+        group: Group::Finance,
+        summary: "Two capitals, nine capitals and digits with a digit among them, and a digit",
+        source: "ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is not computed. The country code is not checked against ISO 3166",
+        matches: &[("US0378331005", "US0378331005"), ("NL0000234567.", "NL0000234567"), ("GB00BH4HKS39 x", "GB00BH4HKS39")],
+        rejects: &["US037833100", "US03783310055", "us0378331005", "US037833100A", "USABCDEFGHI5", "U50378331005"],
+        build: || {
+            Box::new(
+                Pattern::new(
+                    ISIN,
+                    [
+                        Step::exactly(2, upper()),
+                        Step::exactly(9, upper() | digit()),
+                        Step::one(digit()),
+                        end_of_identifier(),
+                    ],
+                )
+                .with_count(digit(), 3, 10),
             )
         },
     },
@@ -1756,7 +2155,8 @@ mod tests {
             "1 ", "12-", "1111 ", "1.", "10.0.", "1d:", "1:", "::", "ab:", "a.", "a.b.", "1/",
             "+1 ", "(1) ", "0 1 ", "01.", "1e", "0x", "#f", "v1.", "./", "~/a", "AB12 ", "GB29",
             "eyJ.", "-----", "5 k", "1st ", ":-", "$A", "13", "3a", "bc1", "ssh://", "C:\\", "1,",
-            "UTC+", "d4",
+            "UTC+", "d4", "a=", "a=b;", "a=1; ", "ab://", "ab://a:", "756.", "65 ", "1 84 ",
+            "AB 12 ", "SW1A ", "BD51 ", "12345-", "US12",
         ];
         let lexer = Lexer::with(all()).unwrap();
         for unit in UNITS {

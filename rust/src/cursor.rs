@@ -16,7 +16,8 @@
 pub struct Cursor<'t> {
     text: &'t str,
     pos: usize,
-    /// Where the cursor was created. Nothing before it is shown.
+    /// Where the cursor was created. Of what stands before it, one
+    /// character is shown.
     start: usize,
 }
 
@@ -298,7 +299,16 @@ mod tests {
     }
 
     #[test]
-    fn shows_nothing_before_the_place_it_was_created_at() {
+    fn shows_one_character_before_the_place_it_was_created_at() {
+        assert_eq!(Cursor::new("ab").before(), None);
+        assert_eq!(Cursor::at("aé→c", 3).before(), Some('é'));
+        let mut cur = Cursor::at("aé→c", 3);
+        cur.advance();
+        assert_eq!(cur.before(), Some('é'));
+    }
+
+    #[test]
+    fn moves_back_no_further_than_the_place_it_was_created_at() {
         let mut cur = Cursor::at("ab.c", 2);
         assert_eq!(cur.prev(), None);
         assert_eq!(cur.back(), None);

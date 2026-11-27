@@ -30,16 +30,6 @@ pub(crate) const fn ascii_classes(byte: u8) -> u32 {
     ASCII[byte as usize]
 }
 
-/// The classes of the punctuation written with numbers: full stops, commas,
-/// percent and number signs, math symbols, dashes and connectors.
-pub(crate) const NUMBER_PUNCTUATION: u32 = tables::FULL_STOP
-    | tables::COMMA
-    | tables::PERCENT_SIGN
-    | tables::NUMBER_SIGN
-    | tables::MATH_SYMBOL
-    | tables::DASH_PUNCTUATION
-    | tables::CONNECTOR_PUNCTUATION;
-
 /// The classes of what may follow a word: white space and sentence
 /// punctuation.
 pub(crate) const WORD_TERMINATION: u32 = tables::WHITE_SPACE
@@ -195,13 +185,6 @@ pub fn is_percent_sign(c: char) -> bool {
 #[inline]
 pub fn is_number_sign(c: char) -> bool {
     is(c, tables::NUMBER_SIGN)
-}
-
-/// Punctuation written with numbers: a full stop, a comma, a percent or
-/// number sign, a math symbol, a dash or a connector.
-#[inline]
-pub fn is_number_punctuation(c: char) -> bool {
-    is(c, NUMBER_PUNCTUATION)
 }
 
 /// A character that forces a line break.

@@ -85,6 +85,37 @@ What is left: an SSN or a phone number written with spaces is several
 tokens (`838 44 5162`, `+390 599-968-1230`), and a masked number glued to a
 currency sign or a `#` is part of that token.
 
+## The marks around a number
+
+Measured on 27 November 2026. A matcher added to the lexer starts only
+where a token starts, so a number that takes the `=` before it, or a run
+of letters and digits that takes the number after its dash, hides the
+value that starts there. Two yardsticks, which pull against each other,
+decide which marks a token takes: the share of the labels above that are
+one token (English), and the share of 181,508 labelled values of thirteen
+datasets, those of magpie's benchmark, that start and end where a token
+does.
+
+| | 23 November | No mark joins | A dash joins two digits | And letters with digits |
+|---|---:|---:|---:|---:|
+| Values that start and end at a token's edge | 96.55% (0.1.2) | 99.44% | **99.52%** | 99.48% |
+| `ZIPCODE` | 98.9% | 49.5% | **99.4%** | 99.0% |
+| `PHONEIMEI` | 99.6% | 0.0% | **99.8%** | 99.6% |
+| `SSN` | 75.7% | 50.6% | **76.0%** | 75.8% |
+| `PHONENUMBER` | 37.9% | 11.4% | **37.9%** | 37.9% |
+| `ACCOUNTNUMBER` | 97.7% | 99.2% | **99.2%** | 99.1% |
+
+The third column is the rule: a number starts at its first digit or its
+sign, a dash joins two digits, and a run of letters and digits joins over
+no dash. In the last column fourteen German labels fall by half a point
+to five points (`CREDITCARDISSUER`, `ZIPCODE`, `PHONEIMEI`), where a
+value is glued to the next word with a dash.
+
+What is left of the 878 values that do not start and end at an edge: a
+number glued to a value or a word (206), a run of letters and digits
+that holds two values (194), an amount of money (131), a link (112), an
+email address (93) and a hashtag (63).
+
 ## Tokens that claim a kind outside every label
 
 A token of a kind with no label of that kind under it. Some are real (the

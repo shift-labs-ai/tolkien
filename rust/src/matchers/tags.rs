@@ -1,7 +1,7 @@
 //! Hashtags and mentions.
 
-use super::BASE_AND_NUMBER;
-use crate::chars::is_letter_or_digit;
+use super::{LikeEmail, BASE_AND_NUMBER};
+use crate::chars::{is_letter, is_letter_or_digit};
 use crate::cursor::Cursor;
 use crate::matcher::Matcher;
 
@@ -10,17 +10,30 @@ pub const HASHTAG: &str = "HASHTAG";
 /// Kind of [`Mention`] tokens.
 pub const MENTION: &str = "MENTION";
 
-/// `sigil`, then letters, digits and underscores with at least one letter or
-/// digit.
-fn tag(cur: &mut Cursor<'_>, sigil: char) -> bool {
+/// `sigil`, then letters, digits and underscores. Returns how many of them
+/// are letters and how many are digits, or `None` without the sigil.
+fn tag(cur: &mut Cursor<'_>, sigil: char) -> Option<(usize, usize)> {
     if !cur.advance_if(|c| c == sigil) {
-        return false;
+        return None;
     }
-    let (_, letters_or_digits) = cur.advance_while2(|c| c == '_', is_letter_or_digit);
-    letters_or_digits > 0
+    let mut letters = 0;
+    let mut digits = 0;
+    while let Some(c) = cur.peek() {
+        if is_letter(c) {
+            letters += 1;
+        } else if is_letter_or_digit(c) {
+            digits += 1;
+        } else if c != '_' {
+            break;
+        }
+        cur.advance();
+    }
+    Some((letters, digits))
 }
 
-/// `#hashtag`.
+/// `#hashtag`: `#`, then letters, digits and underscores with a letter
+/// among them. `#21355871` is a number sign and a number, so that the
+/// number starts a token of its own.
 pub struct Hashtag;
 
 impl Matcher for Hashtag {
@@ -37,11 +50,14 @@ impl Matcher for Hashtag {
     }
 
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
-        tag(cur, '#')
+        tag(cur, '#').is_some_and(|(letters, _)| letters > 0)
     }
 }
 
-/// `@mention`.
+/// `@mention`: `@`, then letters, digits and underscores with a letter or
+/// a digit among them. Where an email address starts right after the `@`,
+/// as in `@dana@acme.com`, the `@` is a mark and the address a token of its
+/// own.
 pub struct Mention;
 
 impl Matcher for Mention {
@@ -58,7 +74,12 @@ impl Matcher for Mention {
     }
 
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
-        tag(cur, '@')
+        let mut address = cur.clone();
+        address.advance();
+        if LikeEmail.can_start(address.peek().unwrap_or(' ')) && LikeEmail.matches(&mut address) {
+            return false;
+        }
+        tag(cur, '@').is_some_and(|(letters, digits)| letters + digits > 0)
     }
 }
 
@@ -78,6 +99,9 @@ mod tests {
         assert_eq!(Hashtag.match_prefix("#Hash...tag123!!"), Some("#Hash"));
         assert_eq!(Hashtag.match_prefix("#"), None);
         assert_eq!(Hashtag.match_prefix("#_"), None);
+        assert_eq!(Hashtag.match_prefix("#21355871"), None);
+        assert_eq!(Hashtag.match_prefix("#1_"), None);
+        assert_eq!(Hashtag.match_prefix("#1a"), Some("#1a"));
         assert_eq!(Hashtag.match_prefix("# tag"), None);
     }
 
@@ -92,5 +116,12 @@ mod tests {
         assert_eq!(Mention.match_prefix("@mention123!!"), Some("@mention123"));
         assert_eq!(Mention.match_prefix("@ment...ion123!!"), Some("@ment"));
         assert_eq!(Mention.match_prefix("@"), None);
+        assert_eq!(Mention.match_prefix("@42"), Some("@42"));
+        assert_eq!(Mention.match_prefix("@dana@acme.com"), None);
+        assert_eq!(Mention.match_prefix("@dana.lee@acme.com"), None);
+        assert_eq!(
+            Mention.match_prefix("@dana. Then bob@acme.com"),
+            Some("@dana")
+        );
     }
 }

@@ -315,40 +315,43 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
             require(!rest.starts_with(inside), "stops before the end of its run")
         }
         LIKE_NUMBER => {
-            let joins = |c| is_full_stop(c) || is_comma(c) || is_connector_punctuation(c);
-            let inside = |c| is_number(c) || joins(c) || is_percent_sign(c);
-            require(
-                text.chars()
-                    .skip(usize::from(
-                        text.starts_with(['+', '-', '\u{2212}', '\u{b1}']),
-                    ))
-                    .all(inside),
-                "holds a character a number cannot",
-            )?;
-            let signed = text.starts_with(['+', '-', '\u{2212}', '\u{b1}']);
-            let digits = if signed {
-                &text[text.chars().next().map_or(0, char::len_utf8)..]
-            } else {
-                text
-            };
+            let is_sign = |c| matches!(c, '+' | '-' | '\u{2212}' | '\u{b1}');
+            let always =
+                |c| is_full_stop(c) || is_connector_punctuation(c) || is_dash_punctuation(c);
+            let joins = |c| always(c) || is_comma(c);
+            let digits = text.strip_prefix(is_sign).unwrap_or(text);
             require(
                 digits.starts_with(is_number),
                 "starts with a mark that is no sign",
             )?;
-            let last = text.chars().next_back().unwrap_or(' ');
+            let number = digits.strip_suffix(is_percent_sign).unwrap_or(digits);
             require(
-                is_number(last) || is_percent_sign(last),
-                "ends with a mark that joins",
+                number.chars().all(|c| is_number(c) || joins(c)),
+                "holds a character a number cannot",
             )?;
-            // What follows does not go on with the number: a full stop or
-            // a connector before a number character would have joined.
+            require(number.ends_with(is_number), "ends with a mark that joins")?;
+            // Between two marks stands a number character, and a comma
+            // stands after three of them at the most.
+            let mut group = 0;
+            for c in number.chars() {
+                if is_number(c) {
+                    group += 1;
+                    continue;
+                }
+                require(group > 0, "holds two marks together")?;
+                require(
+                    !is_comma(c) || group <= 3,
+                    "has a comma after more than three digits",
+                )?;
+                group = 0;
+            }
+            // What follows does not go on with the number.
             let mut after = rest.chars();
-            let next = after.next();
-            let second = after.next();
-            let goes_on = !is_percent_sign(last)
+            let (next, second) = (after.next(), after.next());
+            let would_join = |c| always(c) || (is_comma(c) && group <= 3);
+            let goes_on = number.len() == digits.len()
                 && (next.is_some_and(is_number)
-                    || (next.is_some_and(|c| is_full_stop(c) || is_connector_punctuation(c))
-                        && second.is_some_and(is_number)));
+                    || (next.is_some_and(would_join) && second.is_some_and(is_number)));
             require(!goes_on, "stops before the end of its run")
         }
         LIKE_EMAIL => {
@@ -393,7 +396,10 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
                 after.chars().all(is_url_char),
                 "holds a character a URL cannot",
             )?;
-            require(!".,;:!?'".contains(last), "ends with sentence punctuation")?;
+            require(
+                !".,;:!?'*".contains(last),
+                "ends with sentence punctuation or a star",
+            )?;
             let unopened = [(')', '('), (']', '[')].iter().any(|&(close, open)| {
                 last == close && after.matches(close).count() > after.matches(open).count()
             });
@@ -480,10 +486,14 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
                 .ok_or("does not start with its sign")?;
             let inside = |c| is_letter_or_digit(c) || c == '_';
             require(name.chars().all(inside), "holds a character a name cannot")?;
-            require(
-                name.chars().any(is_letter_or_digit),
-                "holds no letter or digit",
-            )?;
+            if token.kind == HASHTAG {
+                require(name.chars().any(is_letter), "holds no letter")?;
+            } else {
+                require(
+                    name.chars().any(is_letter_or_digit),
+                    "holds no letter or digit",
+                )?;
+            }
             require(!next.is_some_and(inside), "stops before the end of its run")
         }
         SYMBOL => {
@@ -665,7 +675,8 @@ const DICTIONARY: &[&str] = &[
     "march", "DECEMBER", "Sept", "USD", "usd", "Dollars", "kr.", "km", "K", "all",
     "Convertible Mark", "http://", "https://", "www.", "ftp://", ".com", ".co.uk", "@example.com",
     "x@y.z", "2022-01-06", "2022-01-06T08:42:27.5+02:00", "02/17/2009", "17 Feb 2009", "10:30",
-    "10:30:15 PM", "$5", "5 USD", "#tag", "@name", "1,000.50", "-.5", "6.0.1", "100%", "—", "–",
+    "10:30:15 PM", "$5", "5 USD", "#tag", "#12", "@name", "@x@y.zz", "1,000.50", "-.5", "-5",
+    "+7", "1234,5", "6.0.1", "100%", "](", "**", "—", "–",
     "‐", "−", "。", "،", "？", "！", "＠", "＃", "＿", "．", "１２３", "：",
 ];
 

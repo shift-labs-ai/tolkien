@@ -67,11 +67,11 @@ Offsets are byte offsets into the UTF-8 text.
 | `LIKE_EMAIL` | `local@domain.tld` in ASCII | `dana@mail.example.co.uk` |
 | `LIKE_URL` | `http://`, `https://` or `www.` and what follows | `https://t.co/2Ecdop6zl1` |
 | `CURRENCY` | Currency symbols with an amount, or an amount with a currency name or code | `$5`, `€1,000.50`, `5 USD`, `5.4 Dollars` |
-| `HASHTAG` | `#` and letters, digits, underscores | `#hash_tag` |
-| `MENTION` | `@` and letters, digits, underscores | `@dana` |
+| `HASHTAG` | `#` and letters, digits, underscores, with a letter among them | `#hash_tag` |
+| `MENTION` | `@` and letters, digits, underscores, where no email address starts after the `@` | `@dana` |
 | `WORD` | A letter, then letters, dashes and at most one apostrophe | `word`, `first-second`, `don't` |
-| `ALPHA_NUMERIC_SEQUENCE` | Letters mixed with digits, dashes, underscores | `armV7`, `some_word` |
-| `LIKE_NUMBER` | Number characters and the punctuation written with them | `-0.5`, `1,000`, `100%`, `6.0.1` |
+| `ALPHA_NUMERIC_SEQUENCE` | Letters mixed with digits and underscores | `armV7`, `some_word` |
+| `LIKE_NUMBER` | Number characters joined by a full stop, an underscore, a dash or a grouping comma, after a sign or not, before a percent sign or not | `-0.5`, `1,000`, `100%`, `6.0.1`, `543-21-6046` |
 | `LINE_TERMINATION` | A run of line breaks | |
 | `DIGIT` | A run of digits | |
 | `LETTER` | A run of letters | |
@@ -85,6 +85,15 @@ would.
 The matchers check shape and little more: a numeric date needs a month
 from 1 to 12, but `31/02/2009` is a `DATE`.
 
+A token takes no mark that is not its own. A number starts with its first
+digit, or with its sign where no letter or digit stands before the sign:
+in `x=42`, `<td>42` and `SSN-144` the mark before the number is a token
+of its own, and so is the dash in `B-52`. A matcher added to the lexer
+starts only where a token starts, so a mark taken with the number would
+hide whatever starts at the number: an address, a card, a code. A dash
+between two digits is the other case: it joins the parts of one value,
+and `543-21-6046` is one number.
+
 Known weak spots:
 
 - A version number that looks like a date is a `DATE`: `4.1.10`.
@@ -95,7 +104,10 @@ Known weak spots:
   `2022-01-06 12 apples`.
 - A possessive is one word: `Abby's`.
 - The end of a MAC address is a `TIME`: `09:54:39` in `1d:d8:97:09:54:39`.
-  A matcher reads forward only, so it cannot see what stands before it.
+  Of what stands before its token a matcher sees one character, which
+  here is a colon as before any time.
+- An email address with a letter outside ASCII is cut at it:
+  `jerom.bjönness@acme.com`.
 
 Phone numbers, IP and MAC addresses and much else are in
 [the catalog](#the-catalog). No matcher exists yet for dates without a year
@@ -104,7 +116,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Thirty-eight more matchers, for what some texts hold and some users look
+Forty-eight more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -155,13 +167,23 @@ On the command line, `tolkien --catalog` adds them all.
 | `NPM_TOKEN` | secrets | `npm_` and 36 letters and digits | `npm_abcdefghijklmnopqrstuvwxyz0123456789` |
 | `JWT` | secrets | Three parts of base64url letters joined by full stops, the first two starting with `eyJ`; the third, the signature, may be empty | `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl-_x` |
 | `PEM_HEADER` | secrets | `-----BEGIN`, a label of up to eight words in capitals and digits with one space between them, `-----` | `-----BEGIN PRIVATE KEY-----` |
+| `HTTP_COOKIE` | secrets | A cookie as a `Set-Cookie` header gives it: `name=value` and one attribute or more after semicolons, of `Path`, `Domain`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite` and `Partitioned` | `session=ab12cd34; Path=/; HttpOnly; Secure` |
+| `URI_WITH_PASSWORD` | secrets | An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone | `postgres://reporter:Quiet-Harbor-44@db.example:5432/app` |
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
 | `CARD_NUMBER` | finance | 13 to 19 digits, in up to five groups joined by single spaces or dashes, the first of four digits or more | `4111111111111111` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four | `GB29NWBK60161331926819` |
+| `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and a digit | `US0378331005` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
 | `CASHTAG` | finance | `$` and one to six capital letters, then a full stop or an underscore and one or two more, or not | `$AAPL` |
 | `IMEI` | personal | Digits in groups of 2, 6, 6 and 1 joined by dashes, or with a last group of 2 for the number with a software version | `39-650908-828872-7` |
 | `US_SSN` | personal | Digits in groups of 3, 2 and 4 joined by the same dash or space, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros | `543-21-6046` |
+| `CH_AHV` | personal | `756`, four digits, four digits and two, joined by full stops | `756.1234.5678.97` |
+| `DE_PENSION_NUMBER` | personal | Two digits, six for a date of birth with a month up to 12, a capital, two digits and one, with single spaces between the parts or none | `65170839J088` |
+| `FR_NIR` | personal | `1` or `2`, then two digits for a year, two for a month, two for a department, three for a commune and three for an order, with single spaces between the parts, and a key of two digits after them or not | `1 21 12 77 131 232 50` |
+| `UK_NINO` | personal | Two capitals, six digits in pairs and one of `A` to `D`, with single spaces between the parts or none; the capitals are those the numbers are issued with | `AB 12 34 56 C` |
+| `UK_POSTCODE` | personal | An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals | `SW1A 1AA` |
+| `UK_VEHICLE_REGISTRATION` | personal | Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q` | `BD51 SMR` |
+| `US_ZIP_PLUS_4` | personal | Five digits, a dash and four digits | `76865-6332` |
 | `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, or with four or more decimals each | `[39.6601,-36.8189]` |
 | `PHONE_NUMBER` | personal | 7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops | `+1 (555) 010-9999` |
 | `UUID` | technical | Hex digits in groups of 8, 4, 4, 4 and 12 joined by dashes | `123e4567-e89b-12d3-a456-426614174000` |
@@ -201,8 +223,8 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all thirty-eight the texts of the [speed table](#speed) lex at 95 to
-  160 MB/s on one thread, and 265 to 640 MB/s on every core.
+  all forty-eight the texts of the [speed table](#speed) lex at 70 to
+  115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page
 each form is taken from, and where a matcher departs from it.
@@ -226,8 +248,8 @@ cargo build --release && python3 ../tools/evaluate.py             # labelled spa
   cover it, they are the tokens of asking every matcher at every position,
   they are the same when the text is lexed in pieces on several threads,
   every token of a built-in kind has the form its kind documents, a token
-  on its own is the same token, a token does not depend on what stands
-  before it, and the time is in proportion to the length. It checks three
+  on its own is the same token, a token depends on nothing before it but
+  one character, and the time is in proportion to the length. It checks three
   lexers: the default one and the default one with the whole catalog on
   every text, and the default one with one group of it on every mutated
   text. The start of every example of the catalog is also repeated into a
@@ -379,7 +401,8 @@ What to know when writing a matcher by hand:
   `advance_exactly` and `advance_str` move it; `followed_by` looks two
   characters ahead without moving; `back_while` steps back over
   punctuation at the end; `since` gives the text passed; `set_pos` returns
-  to a saved place. It shows nothing before the token.
+  to a saved place. Of what stands before the token it shows one
+  character, with `before`: enough to tell a sign from a dash that joins.
 - **Fail early.** A matcher that reads a long run and then fails is asked
   again one character later. Bound what it reads before it can fail.
 - **`Trie`** finds the longest of many words at the cursor, and
@@ -591,7 +614,7 @@ The design is the same. These behaviours changed:
 | Offsets | UTF-16 code units | UTF-8 bytes |
 | Characters above U+FFFF | Seen as two surrogates | Seen as one character |
 | Word lists (months, currencies) | Any prefix of a word counted as the word | The whole word must match |
-| `LIKE_URL` | Matched any text, because of the prefix bug | Needs `http://`, `https://` or `www.`; allows `%`; leaves out sentence punctuation and an unopened closing bracket at the end |
+| `LIKE_URL` | Matched any text, because of the prefix bug | Needs `http://`, `https://` or `www.`; allows `%`; leaves out sentence punctuation, stars and an unopened closing bracket at the end; ends before the `](` of a Markdown link |
 | `LINE_TERMINATION` | Included the letters `v` and `f` and the backslash | Line-break classes BK, CR, LF, NL |
 | Character sets | Written by hand | Generated from the Unicode data; see the notes below |
 | `LIKE_EMAIL` | Kept a full stop after the address; any length before the `@`, which could start with `.` or `-` | Leaves the full stop out; at most 64 characters before the `@`, starting with a letter or a digit |
@@ -601,8 +624,11 @@ The design is the same. These behaviours changed:
 | `DATE` in numbers | Any three numbers of the right lengths with any two separators: `1.2.3`, `1/04 9`, `3,4,15`, `99/99/9999` | The same separator twice (never a comma, a space only after a leading year); month 1 to 12, day 1 to 31; a closing year of two or four digits; not the start of a longer run |
 | `DATE` with a month name | Had to end at white space, a full stop, a comma or a colon, so `(Feb 17, 2009)` was not a date; no ordinals | May end anywhere but before a letter; `17th Feb 2009` is a date |
 | `WORD` | Could start or end with a dash or an apostrophe: `--help`, `-word`, `dogs'` | Starts and ends with a letter |
-| `ALPHA_NUMERIC_SEQUENCE` | Could start with a dash or an underscore, and end with a dash | Starts with a letter or a digit; does not end with a dash |
-| `LIKE_NUMBER` | Any amount of punctuation before the first digit; kept the punctuation after the last one (`1.`, `100%,`) | At most two punctuation characters before it; ends with a number character or a percent sign |
+| `ALPHA_NUMERIC_SEQUENCE` | Could start with a dash or an underscore; joined over dashes (`SSN-144`) | Starts with a letter or a digit; holds no dash, so `SSN-144` is three tokens |
+| `LIKE_NUMBER` | Any amount of punctuation before the first digit (`=42`, `>42`) and any of it between digits (`1\|2`, `3+4`); kept the punctuation after the last one (`1.`, `100%,`) | Starts with a digit, or with a sign where no letter or digit stands before the sign; joins over one full stop, one underscore, one dash or a grouping comma; ends with a number character or a percent sign |
+| `HASHTAG` | `#` and digits alone (`#21355871`) | Needs a letter |
+| `MENTION` | Took `@dana` out of `@dana@acme.com` | Not where an email address starts after the `@` |
+| What a matcher sees | Nothing before its token | One character before it, which tells a sign from a dash that joins |
 | `CURRENCY` amounts | Could start with any run of full stops and commas; one trailing full stop or comma dropped after a symbol | Start with a digit or one full stop; all trailing full stops and commas dropped |
 | `CURRENCY` names | Codes and abbreviations matched in any case (`5 km`, `5 all`); a name could be followed by a digit or an apostrophe (`94 won't`) | Names in their common cases, codes and abbreviations only as written; no letter, digit or apostrophe after the name |
 | Currency list | Included the region names Abkhazia and Artsakh | Without them |

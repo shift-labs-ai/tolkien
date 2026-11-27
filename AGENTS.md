@@ -148,8 +148,9 @@ bun run dev -- -t "some text"   # the command, from source
   again at the next character, which makes lexing that run quadratic. A
   matcher must fail within a bounded number of characters, or fail only on
   text that some matcher then takes as one token. The email matcher bounds
-  its local part and the number matcher its leading punctuation for this
-  reason. `long_runs_are_lexed_in_linear_time` in `rust/tests/lexer.rs` guards it;
+  its local part for this reason, and the cookie and the address with a
+  password bound every part they read before the mark they need.
+  `long_runs_are_lexed_in_linear_time` in `rust/tests/lexer.rs` guards it;
   add the new matcher's worst run there.
 - **Leaving out trailing punctuation.** A token does not end with the
   punctuation that joins its parts: a number with a full stop, a word with a
@@ -194,6 +195,16 @@ bun run dev -- -t "some text"   # the command, from source
   `docs/charsets.md`. Never edit `rust/src/unicode_tables.rs`.
 - **Behaviour changes against fastlex** are listed in the README. Add to
   that table when a matcher is changed on purpose.
+- **A token takes no mark that is not its own.** A matcher added to the
+  lexer starts only where a token starts, so a built-in token that takes
+  the mark before it or the value after it hides what starts there. A
+  number takes no `=`, `>` or `,` before its first digit, a run of
+  letters and digits no dash, a hashtag no number. A mark that joins the
+  parts of one value stays inside: a dash between two digits. Which is
+  which is measured, not argued, on two yardsticks that must both hold:
+  `tools/evaluate.py` (a labelled value is one token: `docs/benchmarks.md`)
+  and, in magpie's benchmark, the share of labelled values that start
+  and end where a base token does (99.5% after this rule, 96.5% before).
 - **A matcher reads forward, and one character back.** Of what stands
   before the place it was created at, a cursor shows one character
   (`Cursor::before`): it tells a sign from a dash that joins. So a token
