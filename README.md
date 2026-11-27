@@ -119,7 +119,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Forty-nine more matchers, for what some texts hold and some users look
+Fifty more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -173,7 +173,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `HTTP_COOKIE` | secrets | A cookie as a `Set-Cookie` header gives it: `name=value` and one attribute or more after semicolons, of `Path`, `Domain`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite` and `Partitioned` | `session=ab12cd34; Path=/; HttpOnly; Secure` |
 | `URI_WITH_PASSWORD` | secrets | An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone | `postgres://reporter:Quiet-Harbor-44@db.example:5432/app` |
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
-| `CARD_NUMBER` | finance | 13 to 19 digits, in up to five groups joined by single spaces or dashes, the first of four digits or more | `4111111111111111` |
+| `CARD_NUMBER` | finance | 13 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four | `GB29NWBK60161331926819` |
 | `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and a digit | `US0378331005` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
@@ -188,8 +188,9 @@ On the command line, `tolkien --catalog` adds them all.
 | `UK_VEHICLE_REGISTRATION` | personal | Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q` | `BD51 SMR` |
 | `US_ZIP_PLUS_4` | personal | Five digits, a dash and four digits | `76865-6332` |
 | `VIN` | personal | Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end | `1FTEW1EP0LFC35936` |
-| `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, or with four or more decimals each | `[39.6601,-36.8189]` |
-| `PHONE_NUMBER` | personal | 7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops | `+1 (555) 010-9999` |
+| `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, with four or more decimals each, or each with the letter of its hemisphere after it | `[39.6601,-36.8189]` |
+| `RU_MOBILE_NUMBER` | personal | `8`, a code of three digits that starts with `9`, in round brackets or not, and seven digits in groups of three, two and two, with single spaces or dashes between the parts or none | `8 916 777 55 44` |
+| `PHONE_NUMBER` | personal | 7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none | `+1 (555) 010-9999` |
 | `UUID` | technical | Hex digits in groups of 8, 4, 4, 4 and 12 joined by dashes | `123e4567-e89b-12d3-a456-426614174000` |
 | `HASH` | technical | 32, 40, 56, 64, 96 or 128 hex digits: an MD5, SHA-1 or SHA-2 digest | `d41d8cd98f00b204e9800998ecf8427e` |
 | `HEX_NUMBER` | technical | `0x` and hex digits | `0xFF` |
@@ -227,7 +228,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all forty-nine the texts of the [speed table](#speed) lex at 70 to
+  all fifty the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page

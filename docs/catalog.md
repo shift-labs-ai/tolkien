@@ -8,8 +8,9 @@ and a test keeps the two the same.
 
 The sources were read on 24 November 2026, and those of `HTTP_COOKIE`,
 `URI_WITH_PASSWORD`, `CH_AHV`, `DE_PENSION_NUMBER`, `FR_NIR`, `UK_NINO`,
-`UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4`, `ISIN` and
-`VIN` on 27 November 2026. A vendor changes its token
+`UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4`, `ISIN`,
+`VIN`, `RU_MOBILE_NUMBER`, and the prefixes of `CARD_NUMBER`, on
+27 November 2026. A vendor changes its token
 formats without notice: GitHub says its tokens may grow to 255 characters,
 which is why no length here is exact where a vendor gives none.
 
@@ -50,14 +51,15 @@ which is why no length here is exact where a vendor gives none.
 | `UK_POSTCODE` | Royal Mail, the Postcode Address File, as summarised in Wikipedia, Postcodes in the United Kingdom: the six forms `A9 9AA`, `A99 9AA`, `A9A 9AA`, `AA9 9AA`, `AA99 9AA` and `AA9A 9AA`. Which letters stand where is not checked, and an outward code alone is not taken |
 | `UK_VEHICLE_REGISTRATION` | Driver and Vehicle Licensing Agency, INF104, section 3, the format in use since 1 September 2001: a memory tag of two letters, an age identifier of two digits and three letters at random. `I`, `Q` and `Z` stand in no memory tag, and `I` and `Q` in no registration of this format. Which tags and age identifiers are issued is not checked, and the older formats are not taken |
 | `US_ZIP_PLUS_4` | United States Postal Service, Domestic Mail Manual 602, section 1.8.2: five digits, a hyphen and four digits. Five digits alone are any number and are not taken |
-| `CARD_NUMBER` | ISO/IEC 7812 as summarised in Wikipedia, Payment card number: 8 to 19 digits. 13 to 19 are taken, the lengths the card networks issue |
+| `CARD_NUMBER` | ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 13 to 19). A network changes its ranges, and the regional networks are not taken. Thirteen digits or more together are the whole number: what follows a space is not a group of it. The Luhn check digit is not computed |
 | `IBAN` | ISO 13616 as summarised in Wikipedia, International Bank Account Number: up to 34 characters, 15 at the least, printed in groups of four |
 | `ISIN` | ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is not computed. The country code is not checked against ISO 3166 |
 | `VIN` | 49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed |
 | `BITCOIN_ADDRESS` | Bitcoin Wiki, Invoice address, for the 26 to 35 base58 characters; BIP 173 and BIP 350 for bech32 |
 | `CASHTAG` | twitter-text, the cashtag rule. Twitter takes any case; capitals alone are taken here, since `$path` is more often a variable |
-| `COORDINATES` | ISO 6709, decimal degrees. The brackets and the count of decimals are what sets a pair apart from two numbers |
-| `PHONE_NUMBER` | ITU-T E.164 for the 15 digits at the most. The grouping is usage, not a standard |
+| `COORDINATES` | ISO 6709, decimal degrees, and its annex on how a person reads them: the degree sign and `N`, `S`, `E` or `W` after the number. The brackets, the count of decimals and the letters are what sets a pair apart from two numbers |
+| `RU_MOBILE_NUMBER` | The Russian system and plan of numbering (order 142 of the Ministry of Information Technologies and Communications, 2006): the prefix `8` for a call inside the country, a code `9XX` for the mobile networks and a subscriber's number of seven digits. The groups of three, two and two are usage. With `+7` for the `8` it is a `PHONE_NUMBER`. The codes of regions are not taken: `8` and ten digits are any number |
+| `PHONE_NUMBER` | ITU-T E.164 for the 15 digits at the most, and E.123, section 2.7, for an extension: the word for it or its short form after the number, and then its digits. The grouping is usage, not a standard, and so is `x` |
 | `ORDINAL` | English usage |
 | `FRACTION` | English usage |
 | `DURATION` | English usage, and the SI symbols `s`, `ms`, `min` and `h` |

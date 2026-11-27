@@ -354,12 +354,134 @@ impl Matcher for PhoneNumber {
         };
         // Not the start of a longer run, of a time or of a date: a colon
         // or a slash alone ends a number as a full stop does.
-        digits.is_some()
+        let whole = digits.is_some()
             && !cur.peek().is_some_and(is_letter_or_digit)
             && !cur.followed_by(
                 |c| matches!(c, '-' | '.' | ':' | '/'),
                 |c| c.is_ascii_digit(),
-            )
+            );
+        if whole {
+            Self::extension(cur);
+        }
+        whole
+    }
+}
+
+impl PhoneNumber {
+    /// The words before the digits of an extension, each with the space
+    /// that comes before it.
+    const EXTENSIONS: [&'static str; 5] = [" x", " ext ", " ext. ", " extension ", ", extension "];
+
+    /// Moves over the extension of a number that ends at the cursor: one
+    /// of [`Self::EXTENSIONS`] and two to five digits that nothing goes
+    /// on with. Stays where no extension stands.
+    fn extension(cur: &mut Cursor<'_>) {
+        let mut ahead = cur.clone();
+        if !Self::EXTENSIONS.iter().any(|word| ahead.advance_str(word)) {
+            return;
+        }
+        let digits = ahead.advance_while(|c| c.is_ascii_digit());
+        if (2..=5).contains(&digits) && !ahead.peek().is_some_and(is_letter_or_digit) {
+            cur.set_pos(ahead.pos());
+        }
+    }
+}
+
+/// A payment card number: 13 to 19 digits that a card network issues,
+/// together or in groups joined by single spaces or dashes. The first
+/// group has four digits or more; with 13 or more it is the whole number,
+/// and what follows a space is something else, as the code of the card
+/// is: `6011000990139424 870`.
+struct CardNumber;
+
+impl CardNumber {
+    /// True when `digits` start as the numbers of a card network do and
+    /// are as many as that network issues.
+    fn issued(digits: &[u8]) -> bool {
+        let prefix = |count: usize| {
+            digits[..count]
+                .iter()
+                .fold(0u32, |sum, digit| sum * 10 + u32::from(digit - b'0'))
+        };
+        let (two, three, four) = (prefix(2), prefix(3), prefix(4));
+        let length = digits.len();
+        // Visa.
+        if digits[0] == b'4' {
+            return matches!(length, 13 | 16 | 19);
+        }
+        // Mastercard.
+        if (51..=55).contains(&two) || (2221..=2720).contains(&four) {
+            return length == 16;
+        }
+        // American Express.
+        if matches!(two, 34 | 37) {
+            return length == 15;
+        }
+        // Diners Club.
+        if matches!(two, 30 | 36 | 38 | 39) {
+            return (14..=19).contains(&length);
+        }
+        // Discover, UnionPay, JCB and Mir.
+        if four == 6011
+            || (644..=649).contains(&three)
+            || matches!(two, 62 | 65)
+            || (3528..=3589).contains(&four)
+            || (2200..=2204).contains(&four)
+        {
+            return (16..=19).contains(&length);
+        }
+        // Maestro.
+        matches!(four, 5018 | 5020 | 5038 | 5893 | 6304 | 6759 | 6761..=6763)
+    }
+}
+
+impl Matcher for CardNumber {
+    fn kind(&self) -> &'static str {
+        CARD_NUMBER
+    }
+
+    fn can_start(&self, first: char) -> bool {
+        first.is_ascii_digit()
+    }
+
+    fn matches(&self, cur: &mut Cursor<'_>) -> bool {
+        let mut digits = [0u8; 19];
+        let mut count = 0;
+        // Reads a run of digits into `digits`: false when there are more
+        // than a card number has.
+        let mut run = |cur: &mut Cursor<'_>| {
+            let mut read = 0;
+            while let Some(digit) = cur.peek().filter(char::is_ascii_digit) {
+                if count == digits.len() {
+                    return None;
+                }
+                digits[count] = digit as u8;
+                count += 1;
+                read += 1;
+                cur.advance();
+            }
+            Some(read)
+        };
+        let Some(first) = run(cur) else {
+            return false;
+        };
+        if first < 4 {
+            return false;
+        }
+        let mut groups = 1;
+        while first < 13 && groups < 5 {
+            let mut ahead = cur.clone();
+            if !ahead.advance_if(|c| matches!(c, ' ' | '-')) {
+                break;
+            }
+            match run(&mut ahead) {
+                Some(0) => break,
+                Some(_) => cur.set_pos(ahead.pos()),
+                None => return false,
+            }
+            groups += 1;
+        }
+        count >= 13 && !cur.peek().is_some_and(is_letter_or_digit) && Self::issued(&digits[..count])
     }
 }
 
@@ -584,6 +706,8 @@ pub const US_ZIP_PLUS_4: &str = "US_ZIP_PLUS_4";
 pub const ISIN: &str = "ISIN";
 /// Kind of vehicle identification numbers.
 pub const VIN: &str = "VIN";
+/// Kind of Russian mobile numbers as they are dialled inside the country.
+pub const RU_MOBILE_NUMBER: &str = "RU_MOBILE_NUMBER";
 /// Kind of cookies with their attributes, as a `Set-Cookie` header has them.
 pub const HTTP_COOKIE: &str = "HTTP_COOKIE";
 /// Kind of addresses that hold a user's name and password.
@@ -1674,12 +1798,14 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: CARD_NUMBER,
         group: Group::Finance,
-        summary: "13 to 19 digits, in up to five groups joined by single spaces or dashes, the first of four digits or more",
-        source: "ISO/IEC 7812 as summarised in Wikipedia, Payment card number: 8 to 19 digits. 13 to 19 are taken, the lengths the card networks issue",
+        summary: "13 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes",
+        source: "ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 13 to 19). A network changes its ranges, and the regional networks are not taken. Thirteen digits or more together are the whole number: what follows a space is not a group of it. The Luhn check digit is not computed",
         matches: &[
             ("4111111111111111", "4111111111111111"),
             ("4111 1111 1111 1111.", "4111 1111 1111 1111"),
             ("3782-822463-10005 x", "3782-822463-10005"),
+            ("5500 0000 0000 0004,", "5500 0000 0000 0004"),
+            ("6011000990139424 870", "6011000990139424"),
         ],
         rejects: &[
             "4111 1111 1111",
@@ -1688,20 +1814,12 @@ const ENTRIES: &[Entry] = &[
             "4111  1111 1111 1111",
             "978-3-931911-18-8",
             "1 22 333 4444 55555",
+            "1234 5678 9012 3456",
+            "411111111111111",
+            "0237156420121",
+            "5500 0000 0000 000",
         ],
-        build: || {
-            Box::new(
-                Pattern::new(
-                    CARD_NUMBER,
-                    [
-                        Step::between(4, 19, digit()),
-                        Step::repeat(4, [Step::one(Class::chars(" -")), Step::run(digit())]),
-                        end(),
-                    ],
-                )
-                .with_count(digit(), 13, 19),
-            )
-        },
+        build: || Box::new(CardNumber),
     },
     Entry {
         kind: IBAN,
@@ -1849,12 +1967,15 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: COORDINATES,
         group: Group::Personal,
-        summary: "A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, or with four or more decimals each",
-        source: "ISO 6709, decimal degrees. The brackets and the count of decimals are what sets a pair apart from two numbers",
+        summary: "A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, with four or more decimals each, or each with the letter of its hemisphere after it",
+        source: "ISO 6709, decimal degrees, and its annex on how a person reads them: the degree sign and `N`, `S`, `E` or `W` after the number. The brackets, the count of decimals and the letters are what sets a pair apart from two numbers",
         matches: &[
             ("[39.6601,-36.8189]", "[39.6601,-36.8189]"),
             ("[43.6,75.94]", "[43.6,75.94]"),
             ("40.7128, -74.0060.", "40.7128, -74.0060"),
+            ("51.1214° N, 0.1593° E.", "51.1214° N, 0.1593° E"),
+            ("50.40°N, 30.52°E x", "50.40°N, 30.52°E"),
+            ("40.7 N, 74.0 W", "40.7 N, 74.0 W"),
         ],
         rejects: &[
             "3.14, 2.72",
@@ -1863,6 +1984,10 @@ const ENTRIES: &[Entry] = &[
             "1234.5678, 1.2345",
             "91.0000, 10.0000",
             "10.0000, 181.0000",
+            "51.1214° N, 0.1593° N",
+            "51.1214° E, 0.1593° N",
+            "51.1214° N, 0.1593° East",
+            "95.1 N, 74.0 W",
         ],
         build: || {
             let pair = |fraction| {
@@ -1875,14 +2000,59 @@ const ENTRIES: &[Entry] = &[
             bracketed.push(text("]"));
             let mut bare = pair(4);
             bare.push(Step::not(digit()));
-            pattern(COORDINATES, [Step::either([bracketed, bare])])
+            let lettered = |most, letters: &'static str| {
+                let [_, whole, point, decimals] = degrees(most, 1);
+                [
+                    whole,
+                    point,
+                    decimals,
+                    Step::optional([text("°")]),
+                    Step::optional([text(" ")]),
+                    Step::one(Class::chars(letters)),
+                ]
+            };
+            let mut compass = Vec::from(lettered(90, "NS"));
+            compass.extend([text(","), Step::optional([text(" ")])]);
+            compass.extend(lettered(180, "EW"));
+            compass.push(end());
+            pattern(COORDINATES, [Step::either([bracketed, bare, compass])])
+        },
+    },
+    Entry {
+        kind: RU_MOBILE_NUMBER,
+        group: Group::Personal,
+        summary: "`8`, a code of three digits that starts with `9`, in round brackets or not, and seven digits in groups of three, two and two, with single spaces or dashes between the parts or none",
+        source: "The Russian system and plan of numbering (order 142 of the Ministry of Information Technologies and Communications, 2006): the prefix `8` for a call inside the country, a code `9XX` for the mobile networks and a subscriber's number of seven digits. The groups of three, two and two are usage. With `+7` for the `8` it is a `PHONE_NUMBER`. The codes of regions are not taken: `8` and ten digits are any number",
+        matches: &[("8 916 777 55 44", "8 916 777 55 44"), ("8 (916) 777-55-44.", "8 (916) 777-55-44"), ("89167775544 x", "89167775544"), ("8-916-777-55-44", "8-916-777-55-44")],
+        rejects: &["8 816 777 55 44", "8 916 777 55 4", "8 916 777 55 445", "7 916 777 55 44", "8 916  777 55 44", "8 (916 777 55 44", "891677755441"],
+        build: || {
+            let of = |count| Step::exactly(count, digit());
+            let gap = || Step::optional([Step::one(Class::chars(" -"))]);
+            pattern(
+                RU_MOBILE_NUMBER,
+                [
+                    text("8"),
+                    gap(),
+                    Step::either([
+                        vec![text("(9"), of(2), text(")")],
+                        vec![text("9"), of(2)],
+                    ]),
+                    gap(),
+                    of(3),
+                    gap(),
+                    of(2),
+                    gap(),
+                    of(2),
+                    end(),
+                ],
+            )
         },
     },
     Entry {
         kind: PHONE_NUMBER,
         group: Group::Personal,
-        summary: "7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops",
-        source: "ITU-T E.164 for the 15 digits at the most. The grouping is usage, not a standard",
+        summary: "7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none",
+        source: "ITU-T E.164 for the 15 digits at the most, and E.123, section 2.7, for an extension: the word for it or its short form after the number, and then its digits. The grouping is usage, not a standard, and so is `x`",
         matches: &[
             ("+1 (555) 010-9999", "+1 (555) 010-9999"),
             ("+44 20 7946 0958.", "+44 20 7946 0958"),
@@ -1893,6 +2063,13 @@ const ENTRIES: &[Entry] = &[
             ("03.3122.2995", "03.3122.2995"),
             ("0178 67860239 x", "0178 67860239"),
             ("+869 90-680.6120: or", "+869 90-680.6120"),
+            ("226-492-2074 x082.", "226-492-2074 x082"),
+            ("+1 202 555 0137 ext 11037,", "+1 202 555 0137 ext 11037"),
+            ("+1-587-756-7808 ext. 627 a", "+1-587-756-7808 ext. 627"),
+            ("555-010-9999, extension 12", "555-010-9999, extension 12"),
+            ("555-010-9999 ext 1", "555-010-9999"),
+            ("555-010-9999 x082a", "555-010-9999"),
+            ("555-010-9999 extra 12", "555-010-9999"),
         ],
         rejects: &[
             "+1 555",
