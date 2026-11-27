@@ -316,7 +316,8 @@ impl Lexer {
     /// lexes until it has passed the next one; the tokens of a piece are
     /// taken from the first one that starts where the tokens before it end.
     /// From such a place on they are right, because a token depends only on
-    /// the text from its start on. The few tokens in between are lexed
+    /// the text from its start on and on the character before it, and every
+    /// thread reads the same text. The few tokens in between are lexed
     /// again.
     pub fn tokens_parallel_on<'t>(&self, text: &'t str, threads: usize) -> Vec<Token<'t>> {
         let piece = text.len().div_ceil(threads.max(1)).max(1);

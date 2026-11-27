@@ -78,8 +78,8 @@ const BYTES: [Byte; 256] = {
 
 /// True for the ASCII marks that only `Symbol` starts with: not the full
 /// stop an amount of money may start with, not the `#` of a hashtag, not a
-/// currency sign, and not the `@` of a mention. No number starts with a
-/// mark.
+/// currency sign, not the `@` of a mention, and not a sign a number may
+/// start with.
 const ONLY_A_SYMBOL: [bool; 128] = {
     let mut only = [false; 128];
     let mut byte = 0;
@@ -91,7 +91,10 @@ const ONLY_A_SYMBOL: [bool; 128] = {
             | tables::CURRENCY_SYMBOL
             | tables::FULL_STOP
             | tables::NUMBER_SIGN;
-        only[byte] = classes & alone == 0 && byte != b'@' as usize;
+        only[byte] = classes & alone == 0
+            && byte != b'@' as usize
+            && byte != b'-' as usize
+            && byte != b'+' as usize;
         byte += 1;
     }
     only
@@ -396,7 +399,10 @@ pub(crate) fn token(text: &str, start: usize) -> Option<(&'static str, usize)> {
             let no_amount = !bytes
                 .get(1)
                 .is_some_and(|&next| next >= 128 || BYTES[next as usize] == Byte::Digit);
-            (first == b'.' && no_amount).then_some((SYMBOL, start + 1))
+            // A sign: `LikeNumber` needs a digit right after it, and says
+            // itself what stands before it.
+            let stop_or_sign = matches!(first, b'.' | b'-' | b'+');
+            (stop_or_sign && no_amount).then_some((SYMBOL, start + 1))
         }
         Byte::Digit => number(text, start),
         Byte::High => {

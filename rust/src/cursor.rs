@@ -7,10 +7,11 @@
 /// methods. It may leave the cursor anywhere when it reports no match: the
 /// lexer gives every matcher its own cursor.
 ///
-/// A cursor does not show what stands before the place it was created at:
-/// [`prev`](Cursor::prev) and the `back*` methods stop there. A token so
-/// depends only on the text from its start on, which is what lets a text be
-/// lexed from any token boundary, and in pieces.
+/// Of what stands before the place it was created at, a cursor shows one
+/// character, with [`before`](Cursor::before): [`prev`](Cursor::prev) and
+/// the `back*` methods stop at that place. A token so depends only on the
+/// text from its start on and on the character before it, which is what
+/// lets a text be lexed from any token boundary, and in pieces.
 #[derive(Debug, Clone)]
 pub struct Cursor<'t> {
     text: &'t str,
@@ -106,6 +107,15 @@ impl<'t> Cursor<'t> {
     ) -> bool {
         let mut ahead = self.clone();
         ahead.advance_if(first) && ahead.peek().is_some_and(second)
+    }
+
+    /// The character that stands before the place the cursor was created
+    /// at, or `None` at the start of the text. A matcher reads it to tell
+    /// what its first character is to the text before it: a dash after a
+    /// letter joins, and a dash after a space is a sign. It is the one
+    /// thing a matcher knows of the text before its token.
+    pub fn before(&self) -> Option<char> {
+        self.text[..self.start].chars().next_back()
     }
 
     /// The character just before the cursor, or `None` at the place the

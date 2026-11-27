@@ -1,7 +1,9 @@
 //! Numbers as they are written in text.
 
 use super::BASE;
-use crate::chars::{is_comma, is_connector_punctuation, is_full_stop, is_number, is_percent_sign};
+use crate::chars::{
+    is_comma, is_connector_punctuation, is_full_stop, is_letter, is_number, is_percent_sign,
+};
 use crate::cursor::Cursor;
 use crate::matcher::Matcher;
 
@@ -18,12 +20,22 @@ pub const LIKE_NUMBER: &str = "LIKE_NUMBER";
 /// comma between them. A percent sign right after the number is a part of
 /// it.
 ///
-/// No mark stands before the first number character. In `=42`, `>42` and
-/// `-42` the number is `42`, and the mark is a token of its own: a matcher
-/// that looks for an address, a card or a code starts where the number
-/// does, and would not if the mark were taken with it. No mark other than
-/// those three joins: `10-15`, `3+4` and `1|2` are two numbers each.
+/// A sign before the first number character is a part of the number where
+/// it is a sign: `-0.5`, `+15`, `x = -3`, `(+7)`. After a letter or a
+/// number character it is not one, it joins or parts: in `SSN-144`,
+/// `10-15` and `3+4` the dash and the plus are tokens of their own, and
+/// `144`, `15` and `4` start a token. No other mark stands before a
+/// number: in `=42` and `>42` the number is `42`. A matcher that looks
+/// for an address, a card or a code starts where the number does, and
+/// would not if a mark were taken with it. No mark other than the three
+/// above joins two numbers: `1|2` and `1=2` are two each.
 pub struct LikeNumber;
+
+/// A sign of a number: plus, minus as a hyphen or as its own character, and
+/// plus-minus.
+pub(crate) fn is_sign(c: char) -> bool {
+    matches!(c, '+' | '-' | '\u{2212}' | '\u{b1}')
+}
 
 /// The most digits a group has before a comma that groups or sets off a
 /// fraction.
@@ -39,10 +51,17 @@ impl Matcher for LikeNumber {
     }
 
     fn can_start(&self, first: char) -> bool {
-        is_number(first)
+        is_number(first) || is_sign(first)
     }
 
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
+        if cur.peek().is_some_and(is_sign) {
+            let joins = cur.before().is_some_and(|c| is_letter(c) || is_number(c));
+            if joins {
+                return false;
+            }
+            cur.advance();
+        }
         let mut group = cur.advance_while(is_number);
         if group == 0 {
             return false;
@@ -70,18 +89,42 @@ mod tests {
 
     #[test]
     fn rejects_text_without_a_number() {
-        for text in ["-", "a", "abc", "-a", "~a", "!!", "   ", "", ".5", "%"] {
+        for text in ["-", "a", "abc", "~a", "!!", "   ", "", ".5", "%"] {
             assert_eq!(LikeNumber.match_prefix(text), None, "{text:?}");
         }
     }
 
     #[test]
-    fn takes_no_mark_before_a_number() {
+    fn takes_no_mark_before_a_number_but_a_sign() {
         for text in [
-            "-15", "+15", "=42", ">42", "<3", "~15", "#1", ",5", "--1", "-.5",
+            "=42", ">42", "<3", "~15", "#1", ",5", "--1", "-.5", "-a", "+",
         ] {
             assert_eq!(LikeNumber.match_prefix(text), None, "{text:?}");
         }
+        for (text, expected) in [
+            ("-15", "-15"),
+            ("+15", "+15"),
+            ("-0.5", "-0.5"),
+            ("\u{2212}3", "\u{2212}3"),
+            ("\u{b1}2%", "\u{b1}2%"),
+        ] {
+            assert_eq!(LikeNumber.match_prefix(text), Some(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_sign_after_a_letter_or_a_digit_is_no_sign() {
+        let number_at = |text: &'static str, at: usize| {
+            let mut cur = Cursor::at(text, at);
+            LikeNumber.matches(&mut cur).then(|| cur.since(at))
+        };
+        assert_eq!(number_at("SSN-144", 3), None);
+        assert_eq!(number_at("10-15", 2), None);
+        assert_eq!(number_at("3+4", 1), None);
+        assert_eq!(number_at("x = -3", 4), Some("-3"));
+        assert_eq!(number_at("(+7)", 1), Some("+7"));
+        assert_eq!(number_at(">-71.106713<", 1), Some("-71.106713"));
+        assert_eq!(number_at("1,-2", 2), Some("-2"));
     }
 
     #[test]

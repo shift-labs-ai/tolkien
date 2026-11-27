@@ -48,8 +48,10 @@ for [Node and for browsers](#from-javascript), and a
   character no matcher claims becomes a one-character `OTHER` token.
 - **Linear time.** No built-in matcher reads far ahead and then gives up, so
   the time to lex a text grows with its length, whatever the text holds.
-- **Forward only.** A token depends only on the text from its start on, so
-  a text can be lexed from any token boundary, and in pieces.
+- **Forward only.** A token depends only on the text from its start on and
+  on the one character before it (a dash after a letter joins, a dash after
+  a space is a sign), so a text can be lexed from any token boundary, and
+  in pieces.
 
 Offsets are byte offsets into the UTF-8 text.
 

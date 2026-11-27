@@ -31,8 +31,8 @@
 //!   written twice: the examples of their entries say what they are.
 //! - `alone`: a token's text, given to its own matcher with nothing after
 //!   it, is that whole token.
-//! - `no-left-context`: lexing from the start of a token gives that token
-//!   again, whatever came before it.
+//! - `left-context`: lexing from the start of a token gives that token
+//!   again, whatever came before it but the one character before it.
 //! - `time`: lexing takes time in proportion to the length of the text.
 //!
 //! A text that breaks a check is cut down to a small one that still breaks it
@@ -200,7 +200,19 @@ impl Checker {
 
         for _ in 0..tokens.len().min(8) {
             let token = tokens[rng.below(tokens.len())];
-            let again = self.lexer.tokens(&text[token.start..]).next();
+            // The token again, with the character before it and nothing
+            // else of what came before. Where that character and the token
+            // run together when they stand alone, there is nothing to ask.
+            let before = text[..token.start].chars().next_back();
+            let from = token.start - before.map_or(0, char::len_utf8);
+            let mut tokens_again = self.lexer.tokens(&text[from..]);
+            if before.is_some() {
+                let first = tokens_again.next();
+                if first.is_none_or(|t| t.end != token.start - from) {
+                    continue;
+                }
+            }
+            let again = tokens_again.next();
             let same = again.is_some_and(|t| t.kind == token.kind && t.text == token.text);
             if !same {
                 let detail = format!(
@@ -209,7 +221,7 @@ impl Checker {
                     again.map(|t| (t.kind, t.text))
                 );
                 return Some(Finding {
-                    check: "no-left-context",
+                    check: "left-context",
                     kind: token.kind,
                     detail,
                 });
@@ -306,12 +318,22 @@ fn shape(token: &Token<'_>, rest: &str) -> Result<(), String> {
             let joins = |c| is_full_stop(c) || is_comma(c) || is_connector_punctuation(c);
             let inside = |c| is_number(c) || joins(c) || is_percent_sign(c);
             require(
-                text.chars().all(inside),
+                text.chars()
+                    .skip(usize::from(
+                        text.starts_with(['+', '-', '\u{2212}', '\u{b1}']),
+                    ))
+                    .all(inside),
                 "holds a character a number cannot",
             )?;
+            let signed = text.starts_with(['+', '-', '\u{2212}', '\u{b1}']);
+            let digits = if signed {
+                &text[text.chars().next().map_or(0, char::len_utf8)..]
+            } else {
+                text
+            };
             require(
-                text.starts_with(is_number),
-                "starts with a mark, not a number character",
+                digits.starts_with(is_number),
+                "starts with a mark that is no sign",
             )?;
             let last = text.chars().next_back().unwrap_or(' ');
             require(

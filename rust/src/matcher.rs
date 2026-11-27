@@ -57,8 +57,9 @@ pub trait Matcher: Send + Sync {
     /// the token and returns `true`. On no match, returns `false`; the cursor
     /// may be left anywhere.
     ///
-    /// The answer depends only on the text from the cursor on: the cursor
-    /// shows nothing before it.
+    /// The answer depends only on the text from the cursor on and on the one
+    /// character before it, which [`Cursor::before`] gives: the cursor shows
+    /// nothing else of what stands before it.
     fn matches(&self, cur: &mut Cursor<'_>) -> bool;
 
     /// The token at the start of `text`, if `text` starts with one: what a

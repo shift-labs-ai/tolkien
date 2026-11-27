@@ -194,11 +194,15 @@ bun run dev -- -t "some text"   # the command, from source
   `docs/charsets.md`. Never edit `rust/src/unicode_tables.rs`.
 - **Behaviour changes against fastlex** are listed in the README. Add to
   that table when a matcher is changed on purpose.
-- **A matcher reads forward only.** A cursor shows nothing before the place
-  it was created at, so a token depends only on the text from its start on.
-  Lexing can begin at any token boundary, which is what `tokens_parallel`
-  relies on. The fuzzer's `no-left-context` and `parallel` checks hold the
-  lexer to that.
+- **A matcher reads forward, and one character back.** Of what stands
+  before the place it was created at, a cursor shows one character
+  (`Cursor::before`): it tells a sign from a dash that joins. So a token
+  depends only on the text from its start on and on that character.
+  Lexing can begin at any token boundary of the same text, which is what
+  `tokens_parallel` relies on. The fuzzer's `left-context` and `parallel`
+  checks hold the lexer to that. A matcher that reads `before` makes the
+  start of its token depend on it: do it only where the first character
+  means two things, and say so in the matcher's own documentation.
 - **Speed never changes a token.** Three layers make the lexer fast: one
   generated lookup table for all character classes (`chars.rs`),
   `Matcher::can_start` so that a matcher is asked only where it can start,
