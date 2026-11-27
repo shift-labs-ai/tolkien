@@ -1554,27 +1554,28 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: FR_NIR,
         group: Group::Personal,
-        summary: "`1` or `2`, then two digits for a year, two for a month, two for a department, three for a commune and three for an order, with single spaces between the parts, and a key of two digits after them or not",
-        source: "INSEE, Comment est constitué mon NIR, and décret n° 82-103, article 4: sex, year and month of birth, place of birth in five characters (a department of two digits, or `2A` and `2B` for Corsica, and a commune), an order of three digits, and a key of two. The month is not checked: codes from 20 up stand for one that is not known. Written without spaces it is 13 or 15 digits, which is any number, and is not taken; the key is not computed",
-        matches: &[("1 21 12 77 131 232 50", "1 21 12 77 131 232 50"), ("2 91 03 2A 004 127.", "2 91 03 2A 004 127")],
-        rejects: &["3 21 12 77 131 232", "1 21 1 77 131 232 50", "1 21 12 77 131 23", "121127713123250", "1 21 12 77 131 2321", "1 21 12 2C 131 232"],
+        summary: "`1` or `2`, then two digits for a year, two for a month, two for a department and three for a commune, apart or together, and three for an order, joined by the same space, dash or full stop, and a key of two digits after them or not",
+        source: "INSEE, Comment est constitué mon NIR, and décret n° 82-103, article 4: sex, year and month of birth, place of birth in five characters (a department of two digits, or `2A` and `2B` for Corsica, and a commune), an order of three digits, and a key of two. The spaces between the parts are how a card prints it; a dash or a full stop for the space, and the place in one group of five, are usage. The month is not checked: codes from 20 up stand for one that is not known. Written with nothing between its parts it is 13 or 15 digits, which is any number, and is not taken; the key is not computed",
+        matches: &[("1 21 12 77 131 232 50", "1 21 12 77 131 232 50"), ("2 91 03 2A 004 127.", "2 91 03 2A 004 127"), ("1-67-03-31164-226-92,", "1-67-03-31164-226-92"), ("2.80.09.87449.455.74 x", "2.80.09.87449.455.74"), ("2 97 09 64119 538 52", "2 97 09 64119 538 52")],
+        rejects: &["3 21 12 77 131 232", "1 21 1 77 131 232 50", "1 21 12 77 131 23", "121127713123250", "1 21 12 77 131 2321", "1 21 12 2C 131 232", "1-21 12-77-131-232", "1-67-03-31164-226-92-1", "1.67.03.3116.226.92"],
         build: || {
             let of = |count| Step::exactly(count, digit());
             pattern(
                 FR_NIR,
                 [
                     Step::one(Class::chars("12")),
-                    text(" "),
+                    Step::separator(Class::chars(" -.")),
                     of(2),
-                    text(" "),
+                    Step::same_separator(),
                     of(2),
-                    text(" "),
+                    Step::same_separator(),
                     Step::either([vec![words(&["2A", "2B"])], vec![of(2)]]),
-                    text(" "),
+                    Step::optional([Step::same_separator()]),
                     of(3),
-                    text(" "),
+                    Step::same_separator(),
                     of(3),
-                    Step::optional([text(" "), of(2), Step::not(digit())]),
+                    Step::optional([Step::same_separator(), of(2), Step::not(digit())]),
+                    Step::not_before([Step::one(Class::chars("-.")), Step::one(digit())]),
                     end(),
                 ],
             )

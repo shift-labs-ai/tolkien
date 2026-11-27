@@ -182,7 +182,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `US_SSN` | personal | Digits in groups of 3, 2 and 4 joined by the same dash, space or full stop, without the numbers that are never assigned: a first group of 000, 666 or 900 to 999, a group of zeros | `543-21-6046` |
 | `CH_AHV` | personal | `756`, four digits, four digits and two, joined by the same full stop, space or dash | `756.1234.5678.97` |
 | `DE_PENSION_NUMBER` | personal | Two digits, six for a date of birth with a month up to 12, a capital, two digits and one: together, with single spaces between the parts, or in pairs joined by the same space, full stop or dash | `65170839J088` |
-| `FR_NIR` | personal | `1` or `2`, then two digits for a year, two for a month, two for a department, three for a commune and three for an order, with single spaces between the parts, and a key of two digits after them or not | `1 21 12 77 131 232 50` |
+| `FR_NIR` | personal | `1` or `2`, then two digits for a year, two for a month, two for a department and three for a commune, apart or together, and three for an order, joined by the same space, dash or full stop, and a key of two digits after them or not | `1 21 12 77 131 232 50` |
 | `UK_NINO` | personal | Two capitals, six digits in pairs and one of `A` to `D`, with single spaces between the parts or none; the capitals are those the numbers are issued with | `AB 12 34 56 C` |
 | `UK_POSTCODE` | personal | An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals | `SW1A 1AA` |
 | `UK_VEHICLE_REGISTRATION` | personal | Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q` | `BD51 SMR` |
