@@ -582,6 +582,8 @@ pub const UK_VEHICLE_REGISTRATION: &str = "UK_VEHICLE_REGISTRATION";
 pub const US_ZIP_PLUS_4: &str = "US_ZIP_PLUS_4";
 /// Kind of securities' numbers (ISIN).
 pub const ISIN: &str = "ISIN";
+/// Kind of vehicle identification numbers.
+pub const VIN: &str = "VIN";
 /// Kind of cookies with their attributes, as a `Set-Cookie` header has them.
 pub const HTTP_COOKIE: &str = "HTTP_COOKIE";
 /// Kind of addresses that hold a user's name and password.
@@ -1752,6 +1754,28 @@ const ENTRIES: &[Entry] = &[
                     ],
                 )
                 .with_count(digit(), 3, 10),
+            )
+        },
+    },
+    Entry {
+        kind: VIN,
+        group: Group::Personal,
+        summary: "Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end",
+        source: "49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed",
+        matches: &[("1FTEW1EP0LFC35936", "1FTEW1EP0LFC35936"), ("1J9RP1A36A1644345.", "1J9RP1A36A1644345"), ("WVWZZZ1JZXW000193 x", "WVWZZZ1JZXW000193")],
+        rejects: &["1FTEW1EP0LFC3593", "1FTEW1EP0LFC359361", "1FTEW1EPOLFC35936", "1FTEW1EPILFC35936", "1FTEW1EPQLFC35936", "1ftew1ep0lfc35936", "1FTEW1EP0LFC3593X", "12345678901234567", "1FTEW1EP0LFC35936-1"],
+        build: || {
+            let letter = || Class::chars("ABCDEFGHJKLMNPRSTUVWXYZ");
+            Box::new(
+                Pattern::new(
+                    VIN,
+                    [
+                        Step::exactly(13, letter() | digit()),
+                        Step::exactly(4, digit()),
+                        end_of_identifier(),
+                    ],
+                )
+                .with_count(letter(), 1, 13),
             )
         },
     },

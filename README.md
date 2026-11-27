@@ -119,7 +119,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Forty-eight more matchers, for what some texts hold and some users look
+Forty-nine more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -187,6 +187,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `UK_POSTCODE` | personal | An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals | `SW1A 1AA` |
 | `UK_VEHICLE_REGISTRATION` | personal | Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q` | `BD51 SMR` |
 | `US_ZIP_PLUS_4` | personal | Five digits, a dash and four digits | `76865-6332` |
+| `VIN` | personal | Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end | `1FTEW1EP0LFC35936` |
 | `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, or with four or more decimals each | `[39.6601,-36.8189]` |
 | `PHONE_NUMBER` | personal | 7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops | `+1 (555) 010-9999` |
 | `UUID` | technical | Hex digits in groups of 8, 4, 4, 4 and 12 joined by dashes | `123e4567-e89b-12d3-a456-426614174000` |
@@ -226,7 +227,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all forty-eight the texts of the [speed table](#speed) lex at 70 to
+  all forty-nine the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page

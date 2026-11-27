@@ -8,8 +8,8 @@ and a test keeps the two the same.
 
 The sources were read on 24 November 2026, and those of `HTTP_COOKIE`,
 `URI_WITH_PASSWORD`, `CH_AHV`, `DE_PENSION_NUMBER`, `FR_NIR`, `UK_NINO`,
-`UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4` and `ISIN` on
-27 November 2026. A vendor changes its token
+`UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4`, `ISIN` and
+`VIN` on 27 November 2026. A vendor changes its token
 formats without notice: GitHub says its tokens may grow to 255 characters,
 which is why no length here is exact where a vendor gives none.
 
@@ -53,6 +53,7 @@ which is why no length here is exact where a vendor gives none.
 | `CARD_NUMBER` | ISO/IEC 7812 as summarised in Wikipedia, Payment card number: 8 to 19 digits. 13 to 19 are taken, the lengths the card networks issue |
 | `IBAN` | ISO 13616 as summarised in Wikipedia, International Bank Account Number: up to 34 characters, 15 at the least, printed in groups of four |
 | `ISIN` | ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is not computed. The country code is not checked against ISO 3166 |
+| `VIN` | 49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed |
 | `BITCOIN_ADDRESS` | Bitcoin Wiki, Invoice address, for the 26 to 35 base58 characters; BIP 173 and BIP 350 for bech32 |
 | `CASHTAG` | twitter-text, the cashtag rule. Twitter takes any case; capitals alone are taken here, since `$path` is more often a variable |
 | `COORDINATES` | ISO 6709, decimal degrees. The brackets and the count of decimals are what sets a pair apart from two numbers |
