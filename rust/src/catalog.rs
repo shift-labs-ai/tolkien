@@ -706,6 +706,10 @@ pub const US_ZIP_PLUS_4: &str = "US_ZIP_PLUS_4";
 pub const ISIN: &str = "ISIN";
 /// Kind of vehicle identification numbers.
 pub const VIN: &str = "VIN";
+/// Kind of British driving licence numbers.
+pub const UK_DRIVING_LICENCE: &str = "UK_DRIVING_LICENCE";
+/// Kind of Swiss company identification numbers (UID).
+pub const CH_UID: &str = "CH_UID";
 /// Kind of Russian mobile numbers as they are dialled inside the country.
 pub const RU_MOBILE_NUMBER: &str = "RU_MOBILE_NUMBER";
 /// Kind of cookies with their attributes, as a `Set-Cookie` header has them.
@@ -1756,6 +1760,68 @@ const ENTRIES: &[Entry] = &[
         },
     },
     Entry {
+        kind: UK_DRIVING_LICENCE,
+        group: Group::Personal,
+        summary: "Five capitals of a surname, filled up with `9`, six digits for a birth date with a month from 01 to 12 or 51 to 62 and a day up to 31, two initials with `9` for a second that is missing, a digit and two check characters: together, or in groups of 5, 6, 2 and 3 joined by the same space, full stop or dash",
+        source: "Driver and Vehicle Licensing Agency, INS57P, How to check your driver number: `MORGA 657054 SM 9IJ`, the first five letters of the surname made up with 9, the year of birth in the first and last digit with the month between them (5 added to its first digit for a woman) and the day, the two initials with 9 for a second that is missing, and computer check characters. The groups are how the leaflet prints it; a full stop or a dash for the space is usage. The check characters are not computed, and the licences of Northern Ireland, which are eight digits, are not taken",
+        matches: &[("MORGA657054SM9IJ", "MORGA657054SM9IJ"), ("MORGA 657054 SM 9IJ.", "MORGA 657054 SM 9IJ"), ("FOX99-803125-J9-9AB x", "FOX99-803125-J9-9AB"), ("SMITH.853148.JD.9AB", "SMITH.853148.JD.9AB")],
+        rejects: &["MORGA657054SM9I", "MORGA657054SM9IJK", "MORGA 651354 SM 9IJ", "MORGA 657054 SM 9IJ 4", "9ORGA657054SM9IJ", "MO9GA657054SM9IJ", "MORGA 657054 9M 9IJ", "MORGA 657354 SM 9IJ", "MORGA.657054 SM.9IJ", "morga657054sm9ij", "MORGA 657054 9 849"],
+        build: || {
+            let join = Step::same_separator;
+            // The first of five is a letter, and after a `9` only `9` follows.
+            let surname = || {
+                Step::either([
+                    vec![Step::exactly(5, upper())],
+                    vec![Step::exactly(4, upper()), text("9")],
+                    vec![Step::exactly(3, upper()), text("99")],
+                    vec![Step::exactly(2, upper()), text("999")],
+                    vec![Step::one(upper()), text("9999")],
+                ])
+            };
+            // A decade, a month (51 to 62 for a woman), a day and a year.
+            let born = || {
+                [
+                    Step::one(digit()),
+                    Step::either([
+                        [Step::one(Class::chars("05")), Step::one(Class::range('1', '9'))],
+                        [Step::one(Class::chars("16")), Step::one(Class::chars("012"))],
+                    ]),
+                    Step::either([
+                        [text("0"), Step::one(Class::range('1', '9'))],
+                        [Step::one(Class::chars("12")), Step::one(digit())],
+                        [text("3"), Step::one(Class::chars("01"))],
+                    ]),
+                    Step::one(digit()),
+                ]
+            };
+            let initials = || [Step::one(upper()), Step::one(upper() | Class::chars("9"))];
+            let check = || [Step::one(digit()), Step::exactly(2, upper() | digit())];
+            let [decade, month, day, year] = born();
+            let [first, second] = initials();
+            let [arbitrary, checks] = check();
+            let together = vec![surname(), decade, month, day, year, first, second, arbitrary, checks];
+            let [decade, month, day, year] = born();
+            let [first, second] = initials();
+            let [arbitrary, checks] = check();
+            let grouped = vec![
+                surname(),
+                Step::separator(Class::chars(" .-")),
+                decade,
+                month,
+                day,
+                year,
+                join(),
+                first,
+                second,
+                join(),
+                arbitrary,
+                checks,
+                Step::not_before([Step::one(Class::chars(" .-")), Step::one(digit())]),
+            ];
+            pattern(UK_DRIVING_LICENCE, [Step::either([together, grouped]), end()])
+        },
+    },
+    Entry {
         kind: UK_VEHICLE_REGISTRATION,
         group: Group::Personal,
         summary: "Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q`",
@@ -1854,6 +1920,29 @@ const ENTRIES: &[Entry] = &[
                     ],
                 )
                 .with_count(body(), 15, 34),
+            )
+        },
+    },
+    Entry {
+        kind: CH_UID,
+        group: Group::Finance,
+        summary: "`CHE` and nine digits: together, or after a dash in three groups of three joined by full stops",
+        source: "Federal Statistical Office, Allgemeines zur UID: the country's letters `CHE` and nine digits, written through (`CHE123456789`) or with a dash and full stops (`CHE-123.456.789`), and in no other way. What follows it (`MWST`, `HR`) is no part of it. The last digit is a check digit, which is not computed",
+        matches: &[("CHE-123.456.788", "CHE-123.456.788"), ("CHE123456788.", "CHE123456788"), ("CHE-353.272.857 MWST", "CHE-353.272.857")],
+        rejects: &["CHE-123.456.78", "CHE-123.456.7889", "CHE-123 456 788", "CHE-123456788", "CHE123.456.788", "che-123.456.788", "CHF-123.456.788", "CHE-123.456.788.1", "CHE1234567889"],
+        build: || {
+            let of = |count| Step::exactly(count, digit());
+            pattern(
+                CH_UID,
+                [
+                    text("CHE"),
+                    Step::either([
+                        vec![text("-"), of(3), text("."), of(3), text("."), of(3)],
+                        vec![of(9)],
+                    ]),
+                    Step::not_before([text("."), Step::one(digit())]),
+                    end(),
+                ],
             )
         },
     },

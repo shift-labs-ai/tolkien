@@ -119,7 +119,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Fifty more matchers, for what some texts hold and some users look
+Fifty-two more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -175,6 +175,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
 | `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four | `GB29NWBK60161331926819` |
+| `CH_UID` | finance | `CHE` and nine digits: together, or after a dash in three groups of three joined by full stops | `CHE-123.456.788` |
 | `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and a digit | `US0378331005` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
 | `CASHTAG` | finance | `$` and one to six capital letters, then a full stop or an underscore and one or two more, or not | `$AAPL` |
@@ -185,6 +186,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `FR_NIR` | personal | `1` or `2`, then two digits for a year, two for a month, two for a department and three for a commune, apart or together, and three for an order, joined by the same space, dash or full stop, and a key of two digits after them or not | `1 21 12 77 131 232 50` |
 | `UK_NINO` | personal | Two capitals, six digits in pairs and one of `A` to `D`, with single spaces between the parts or none; the capitals are those the numbers are issued with | `AB 12 34 56 C` |
 | `UK_POSTCODE` | personal | An outward code of one or two capitals, a digit and a digit or a capital more or not, then a space or none, and an inward code of a digit and two capitals | `SW1A 1AA` |
+| `UK_DRIVING_LICENCE` | personal | Five capitals of a surname, filled up with `9`, six digits for a birth date with a month from 01 to 12 or 51 to 62 and a day up to 31, two initials with `9` for a second that is missing, a digit and two check characters: together, or in groups of 5, 6, 2 and 3 joined by the same space, full stop or dash | `MORGA657054SM9IJ` |
 | `UK_VEHICLE_REGISTRATION` | personal | Two capitals without `I`, `Q` and `Z`, two digits, a space or none, and three capitals without `I` and `Q` | `BD51 SMR` |
 | `US_ZIP_PLUS_4` | personal | Five digits, a dash and four digits | `76865-6332` |
 | `VIN` | personal | Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end | `1FTEW1EP0LFC35936` |
@@ -228,7 +230,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all fifty the texts of the [speed table](#speed) lex at 70 to
+  all fifty-two the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page
