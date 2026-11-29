@@ -91,18 +91,28 @@ export class Tokens implements Iterable<Token> {
     };
   }
 
-  /** The tokens of the given kinds, in the order of the text. */
-  ofKind(...kinds: string[]): Token[] {
-    const wanted = new Set(
-      kinds.map((kind) => this.#kindNames.indexOf(kind)).filter((i) => i >= 0),
-    );
-    const found: Token[] = [];
-    for (let index = 0; index < this.length; index++) {
-      if (wanted.has(this.#kinds[index])) {
-        found.push(this.at(index) as Token);
-      }
+  /**
+   * The indexes of the tokens of the given kinds, in the order of the
+   * text. It reads the kinds as numbers: on a long text it is the way
+   * to find the few tokens a rule is about.
+   */
+  indexesOf(...kinds: string[]): number[] {
+    const wanted = new Uint8Array(this.#kindNames.length);
+    for (const kind of kinds) {
+      const place = this.#kindNames.indexOf(kind);
+      if (place >= 0) wanted[place] = 1;
+    }
+    const found: number[] = [];
+    const all = this.#kinds;
+    for (let index = 0; index < all.length; index++) {
+      if (wanted[all[index]] === 1) found.push(index);
     }
     return found;
+  }
+
+  /** The tokens of the given kinds, in the order of the text. */
+  ofKind(...kinds: string[]): Token[] {
+    return this.indexesOf(...kinds).map((index) => this.at(index) as Token);
   }
 
   *[Symbol.iterator](): Iterator<Token> {

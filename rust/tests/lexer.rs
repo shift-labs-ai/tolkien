@@ -805,8 +805,15 @@ fn a_matcher_gives_way_to_one_that_starts_inside_its_token() {
     );
     // It gives way at its own first character too, whatever the order.
     assert_eq!(kinds_and_texts(&lexer, "22 33 4")[0], ("PAIR", "22 33"));
-    // Between two digits no token starts: this pair is inside a number.
+    // Inside the row a token starts where those of the matchers after it
+    // do: with the built-in ones, not in the middle of a number.
+    let lexer = Lexer::with([
+        probe("PAIR", &[], pair),
+        Box::new(Yielding("ROW", &["PAIR"], row)),
+    ])
+    .unwrap();
     assert_eq!(kinds_and_texts(&lexer, "122 33"), [("ROW", "122 33")]);
+    assert_eq!(kinds_and_texts(&lexer, "1 22 33")[2], ("PAIR", "22 33"));
 }
 
 #[test]

@@ -498,7 +498,8 @@ when the lexer is built, as overriding in a circle is.
 The tokens of a text are kept as two arrays of numbers. Going through them
 with `for...of` makes an object for each; on a long text,
 `tokens.kind(i)`, `tokens.start(i)`, `tokens.end(i)` and `tokens.text(i)`
-read one without making anything.
+read one without making anything, and `tokens.indexesOf("CARD_NUMBER")`
+gives the indexes of the tokens of a kind.
 
 Through the addon the texts of the [speed table](#speed) lex at 220 to
 510 MB/s, tokens included. A long text is lexed on every core.

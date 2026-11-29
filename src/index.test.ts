@@ -126,6 +126,7 @@ describe("Lexer", () => {
       ["SYMBOL", "."],
       ["LIKE_NUMBER", "2"],
     ]);
+    expect(tokens.indexesOf("IPV4", "NO_SUCH_KIND", "WORD")).toEqual([0, 4, 6]);
     expect(tokens.ofKind("IPV4", "MAC_ADDRESS", "NO_SUCH_KIND")).toEqual([
       { kind: "IPV4", start: 30, end: 42, text: "192.168.1.20" },
       { kind: "MAC_ADDRESS", start: 44, end: 61, text: "1d:d8:97:09:54:39" },

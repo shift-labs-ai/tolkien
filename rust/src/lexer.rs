@@ -3,7 +3,6 @@
 use std::fmt;
 use std::iter::FusedIterator;
 
-use crate::chars::is_letter_or_digit;
 use crate::matcher::{match_at, Matcher};
 use crate::matchers;
 use crate::shortcuts;
@@ -77,7 +76,8 @@ impl std::error::Error for Error {}
 /// only where none of them finds a token that starts inside it, so a
 /// token that begins earlier does not hide a surer one: a phone number
 /// that gives way to a card number is none where a card number starts
-/// two digits into it.
+/// two digits into it. Inside it a token starts where the tokens of the
+/// matchers after it do: not in the middle of a number.
 ///
 /// # Order
 ///
@@ -242,29 +242,36 @@ impl Lexer {
 
     /// True when a matcher that matcher `index` gives way to finds a token
     /// that starts in `start..end` of `text`: at `start`, or where a token
-    /// can start, which is not between two letters or digits.
+    /// starts when the matchers after this one cut the text from there,
+    /// each taking what it matches.
     ///
     /// It is asked only of a token a matcher found, which is one in many,
     /// and it is kept out of the loop over the tokens.
     #[cold]
     fn gives_way(&self, index: usize, text: &str, start: usize, end: usize) -> bool {
-        let mut inside = false;
         let mut at = start;
-        for c in text[start..end].chars() {
-            let here = is_letter_or_digit(c);
-            if !(inside && here) {
-                let found = self.yields_to[index].iter().any(|&other| {
-                    self.matchers[other as usize].can_start(c)
-                        && self.ask(other as usize, text, at).is_some()
-                });
-                if found {
-                    return true;
-                }
+        while at < end {
+            let first = text[at..].chars().next().expect("a token has not ended");
+            let found = self.yields_to[index].iter().any(|&other| {
+                self.matchers[other as usize].can_start(first)
+                    && self.ask(other as usize, text, at).is_some()
+            });
+            if found {
+                return true;
             }
-            inside = here;
-            at += c.len_utf8();
+            at = self.plain_end(text, at, first, index + 1);
         }
         false
+    }
+
+    /// Where the token ends that starts at byte offset `start` of `text`
+    /// with the character `first`, as the matchers from index `from` on
+    /// cut it when none of them gives way.
+    fn plain_end(&self, text: &str, start: usize, first: char, from: usize) -> usize {
+        let found = (from..self.matchers.len())
+            .filter(|&index| self.matchers[index].can_start(first))
+            .find_map(|index| match_at(self.matchers[index].as_ref(), text, start));
+        found.unwrap_or(start + first.len_utf8())
     }
 
     /// The matchers that can start with the ASCII character `first`, as

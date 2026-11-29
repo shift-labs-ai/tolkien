@@ -42,8 +42,9 @@ pub trait Matcher: Send + Sync {
 
     /// Kinds this matcher gives way to. Where it finds a token and a
     /// matcher of one of these kinds finds one that starts inside it, at
-    /// its first character or at a later place where a token can start,
-    /// this matcher's token is none, and the lexer asks the next matcher.
+    /// its first character or where a token of the matchers after this
+    /// one starts, this matcher's token is none, and the lexer asks the
+    /// next matcher.
     /// A phone number gives way to a card number: the digits of a card
     /// are no phone number, wherever in them the card starts.
     fn yields(&self) -> &'static [&'static str] {
