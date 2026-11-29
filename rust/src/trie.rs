@@ -137,6 +137,19 @@ impl Trie {
     /// `true`. With no such word the cursor stays where it is and the result
     /// is `false`.
     pub fn advance_longest(&self, cur: &mut Cursor<'_>) -> bool {
+        self.advance_longest_before(cur, |_| true)
+    }
+
+    /// Moves the cursor past the longest word that starts at it and that
+    /// `follows` lets stand, by the character after the word, and returns
+    /// `true`. `id` is the word of `id cards` where no letter may follow,
+    /// though `id card` is a word too. With no such word the cursor stays
+    /// where it is and the result is `false`.
+    pub fn advance_longest_before(
+        &self,
+        cur: &mut Cursor<'_>,
+        follows: impl Fn(Option<char>) -> bool,
+    ) -> bool {
         if !self.may_start(cur.rest().as_bytes()) {
             return false;
         }
@@ -146,7 +159,7 @@ impl Trie {
         while let Some(next) = ahead.peek().and_then(|c| self.child(node, c)) {
             ahead.advance();
             node = next;
-            if self.nodes[node].word {
+            if self.nodes[node].word && follows(ahead.peek()) {
                 end = Some(ahead.pos());
             }
         }
@@ -174,6 +187,21 @@ mod tests {
         assert_eq!(longest(&trie, "http:/x"), None);
         assert_eq!(longest(&trie, "ww"), None);
         assert_eq!(longest(&trie, ""), None);
+    }
+
+    #[test]
+    fn takes_the_longest_word_that_what_follows_lets_stand() {
+        let trie = Trie::from_words(["id", "id card", "id card number"]);
+        let whole = |text: &str| {
+            let mut cur = Cursor::new(text);
+            let letter = |next: Option<char>| !next.is_some_and(char::is_alphabetic);
+            trie.advance_longest_before(&mut cur, letter)
+                .then(|| text[..cur.pos()].to_string())
+        };
+        assert_eq!(whole("id card number 7").as_deref(), Some("id card number"));
+        assert_eq!(whole("id card numbers").as_deref(), Some("id card"));
+        assert_eq!(whole("id cards").as_deref(), Some("id"));
+        assert_eq!(whole("ideal"), None);
     }
 
     #[test]

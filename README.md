@@ -361,7 +361,7 @@ let lexer = Lexer::with([Box::new(card) as Box<dyn Matcher>, Box::new(mac)]).unw
 |---|---|
 | `one`, `run`, `exactly`, `between` | Characters of a class: one, as many as there are, a fixed number, a range |
 | `text` | A fixed text |
-| `words` | The longest word of a `Trie` |
+| `words` | The longest word of a `Trie`, and before a `not` the longest that it lets stand |
 | `number` | ASCII digits with a largest value, such as a part of an IP address |
 | `separator`, `same_separator` | A character of a class, and that same character again |
 | `not`, `not_before` | What must not come next: a class, or a list of steps |

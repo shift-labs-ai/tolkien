@@ -234,7 +234,10 @@ impl Step {
         Self(Kind::Text(text.to_string()))
     }
 
-    /// The longest word of `words` that stands at the cursor.
+    /// The longest word of `words` that stands at the cursor. Where the
+    /// next step is a [`Step::not`], it is the longest word that step lets
+    /// stand: `id` in `id cards`, where `id card` is a word too and no
+    /// letter may follow.
     pub fn words(words: Trie) -> Self {
         Self(Kind::Words(Box::new(words)))
     }
@@ -499,11 +502,26 @@ enum Start {
     Passed,
 }
 
+/// Does `steps` one after the other, and leaves the cursor where the one
+/// that failed left it. Words take the longest word that a `not` right
+/// after them lets stand: a pattern does not step back, so the words
+/// have to choose with what follows in view.
+fn in_turn(steps: &[Step], cur: &mut Cursor<'_>, separator: &mut Option<char>) -> bool {
+    steps.iter().enumerate().all(|(at, step)| {
+        match (&step.0, steps.get(at + 1).map(|next| &next.0)) {
+            (Kind::Words(words), Some(Kind::Not(class))) => {
+                words.advance_longest_before(cur, |next| !next.is_some_and(|c| class.contains(c)))
+            }
+            _ => step.matches(cur, separator),
+        }
+    })
+}
+
 /// Does `steps` in turn. Where one fails, the cursor and the separator are
 /// as they were before the first.
 fn all(steps: &[Step], cur: &mut Cursor<'_>, separator: &mut Option<char>) -> bool {
     let before = (cur.pos(), *separator);
-    let matched = steps.iter().all(|step| step.matches(cur, separator));
+    let matched = in_turn(steps, cur, separator);
     if !matched {
         cur.set_pos(before.0);
         *separator = before.1;
@@ -698,7 +716,7 @@ impl Matcher for Pattern {
         // A matcher that fails may leave the cursor anywhere: only the
         // steps inside others put it back.
         let separator = &mut None;
-        self.steps.iter().all(|step| step.matches(cur, separator))
+        in_turn(&self.steps, cur, separator)
             && self.count.as_ref().is_none_or(|(class, min, max)| {
                 let count = cur.since(from).chars().filter(|&c| class.contains(c));
                 (*min..=*max).contains(&count.count())
@@ -804,6 +822,22 @@ mod tests {
         assert_eq!(last.match_prefix("10.x"), Some("10"));
         assert_eq!(last.match_prefix("10."), Some("10"));
         assert_eq!(last.match_prefix("10.5"), None);
+    }
+
+    #[test]
+    fn words_take_the_longest_word_that_a_not_after_them_lets_stand() {
+        let name = Pattern::new(
+            "NAME",
+            [
+                Step::words(Trie::from_words(["id", "id card", "account", "account no"])),
+                Step::not(Class::letter() | Class::digit()),
+            ],
+        );
+        assert_eq!(name.match_prefix("id card: 7"), Some("id card"));
+        assert_eq!(name.match_prefix("id cards"), Some("id"));
+        assert_eq!(name.match_prefix("account nox 5"), Some("account"));
+        assert_eq!(name.match_prefix("account no 5"), Some("account no"));
+        assert_eq!(name.match_prefix("ideal"), None);
     }
 
     #[test]
