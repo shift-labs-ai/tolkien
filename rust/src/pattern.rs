@@ -645,6 +645,8 @@ pub struct Pattern {
     steps: Vec<Step>,
     /// A class, and how many characters of it the token may hold.
     count: Option<(Class, usize, usize)>,
+    /// What the text of a token has to pass: its check digits.
+    check: Option<fn(&str) -> bool>,
     /// The ASCII characters a token can start with: bit `c` stands for the
     /// character `c`.
     ascii_starts: u128,
@@ -665,6 +667,7 @@ impl Pattern {
             kind,
             steps: steps.into_iter().collect(),
             count: None,
+            check: None,
             ascii_starts: 0,
             starts_outside_ascii: false,
             first_places: Vec::new(),
@@ -686,6 +689,14 @@ impl Pattern {
         // A token holds the characters that are counted.
         self.first_places = first_places(&self.steps, min);
         self.count = Some((class, min, max));
+        self
+    }
+
+    /// The same pattern, which matches only where `check` holds of the
+    /// text of the token: the check digits of an IBAN have to be right.
+    /// It is asked last, of what has the form.
+    pub fn with_check(mut self, check: fn(&str) -> bool) -> Self {
+        self.check = Some(check);
         self
     }
 }
@@ -721,6 +732,7 @@ impl Matcher for Pattern {
                 let count = cur.since(from).chars().filter(|&c| class.contains(c));
                 (*min..=*max).contains(&count.count())
             })
+            && self.check.is_none_or(|check| check(cur.since(from)))
     }
 }
 

@@ -19,7 +19,8 @@ use crate::pattern::{Class, Pattern, Step};
 use crate::{catalog, Lexer, Matcher, Trie, OTHER};
 
 /// A matcher: one of the catalog by its kind, or a kind, the steps of
-/// its pattern and a count over the whole token.
+/// its pattern and a count over the whole token. Either may say what it
+/// gives way to.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MatcherSpec {
@@ -27,6 +28,35 @@ struct MatcherSpec {
     kind: Option<String>,
     steps: Option<Vec<StepSpec>>,
     count: Option<CountSpec>,
+    yields: Option<Vec<String>>,
+}
+
+/// A matcher that gives way to the kinds it is told: [`Matcher::yields`].
+struct Yielding {
+    matcher: Box<dyn Matcher>,
+    yields: &'static [&'static str],
+}
+
+impl Matcher for Yielding {
+    fn kind(&self) -> &'static str {
+        self.matcher.kind()
+    }
+
+    fn overrides(&self) -> &'static [&'static str] {
+        self.matcher.overrides()
+    }
+
+    fn yields(&self) -> &'static [&'static str] {
+        self.yields
+    }
+
+    fn can_start(&self, first: char) -> bool {
+        self.matcher.can_start(first)
+    }
+
+    fn matches(&self, cur: &mut crate::Cursor<'_>) -> bool {
+        self.matcher.matches(cur)
+    }
 }
 
 /// [`Pattern::with_count`].
@@ -162,28 +192,41 @@ fn kept(kind: String) -> &'static str {
     }
 }
 
-fn matcher(spec: MatcherSpec) -> Result<Box<dyn Matcher>, String> {
-    match spec {
+fn matcher(mut spec: MatcherSpec) -> Result<Box<dyn Matcher>, String> {
+    let yields = spec.yields.take();
+    let matcher: Box<dyn Matcher> = match spec {
         MatcherSpec {
             catalog: Some(kind),
             kind: None,
             steps: None,
             count: None,
-        } => catalog::named(&kind).ok_or_else(|| format!("the catalog has no matcher {kind:?}")),
+            ..
+        } => catalog::named(&kind).ok_or_else(|| format!("the catalog has no matcher {kind:?}"))?,
         MatcherSpec {
             catalog: None,
             kind: Some(kind),
             steps: Some(specs),
             count,
+            ..
         } => {
             let pattern = Pattern::new(kept(kind), steps(specs)?);
-            Ok(Box::new(match count {
+            Box::new(match count {
                 Some(count) => pattern.with_count(class(count.of)?, count.min, count.max),
                 None => pattern,
-            }))
+            })
         }
-        _ => Err("a matcher is `catalog`, or `kind` and `steps`".to_string()),
-    }
+        _ => return Err("a matcher is `catalog`, or `kind` and `steps`".to_string()),
+    };
+    Ok(match yields {
+        Some(kinds) if !kinds.is_empty() => {
+            let kinds: Vec<&'static str> = kinds.into_iter().map(kept).collect();
+            Box::new(Yielding {
+                matcher,
+                yields: Box::leak(kinds.into_boxed_slice()),
+            })
+        }
+        _ => matcher,
+    })
 }
 
 /// The catalog as a JSON array: for each matcher its kind, its group and

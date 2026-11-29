@@ -40,6 +40,16 @@ pub trait Matcher: Send + Sync {
         &[]
     }
 
+    /// Kinds this matcher gives way to. Where it finds a token and a
+    /// matcher of one of these kinds finds one that starts inside it, at
+    /// its first character or at a later place where a token can start,
+    /// this matcher's token is none, and the lexer asks the next matcher.
+    /// A phone number gives way to a card number: the digits of a card
+    /// are no phone number, wherever in them the card starts.
+    fn yields(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether a token of this kind can start with `first`.
     /// [`matches`](Matcher::matches) is asked only where the answer is
     /// `true`, by a lexer and by [`match_prefix`](Matcher::match_prefix)

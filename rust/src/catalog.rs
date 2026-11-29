@@ -170,6 +170,71 @@ fn pattern<const N: usize>(kind: &'static str, steps: [Step; N]) -> Box<dyn Matc
     Box::new(Pattern::new(kind, steps))
 }
 
+/// What is written as an IBAN, as tokens of the kind `kind`: two capital
+/// letters, two digits, and 11 to 30 capital letters and digits, together
+/// or in groups of up to four.
+fn iban_form(kind: &'static str) -> Pattern {
+    let body = || upper() | digit();
+    Pattern::new(
+        kind,
+        [
+            Step::exactly(2, upper()),
+            Step::exactly(2, digit()),
+            Step::either([
+                vec![Step::between(11, 30, body())],
+                vec![Step::repeat(8, [text(" "), Step::between(1, 4, body())])],
+            ]),
+            end(),
+        ],
+    )
+    .with_count(body(), 15, 34)
+}
+
+/// The digits a check reads `text` as: a digit as itself and a capital
+/// letter as the two digits of a number from 10 to 35. Spaces between
+/// groups are passed over.
+fn check_digits(text: &str) -> impl Iterator<Item = u32> + '_ {
+    text.chars()
+        .filter_map(|c| c.to_digit(36))
+        .flat_map(|value| {
+            (value >= 10)
+                .then_some(value / 10)
+                .into_iter()
+                .chain([value % 10])
+        })
+}
+
+/// True when the check digits of an IBAN are right: with its first four
+/// characters moved to the end, the number leaves 1 when divided by 97.
+fn iban_check(text: &str) -> bool {
+    let moved = text.char_indices().filter(|(_, c)| *c != ' ').nth(4);
+    let Some((at, _)) = moved else {
+        return false;
+    };
+    let digits = check_digits(&text[at..]).chain(check_digits(&text[..at]));
+    digits.fold(0, |left, digit| (left * 10 + digit) % 97) == 1
+}
+
+/// True when the last digit of an ISIN is the check digit of Luhn's
+/// formula over the digits before it.
+fn isin_check(text: &str) -> bool {
+    let digits: Vec<u32> = check_digits(text).collect();
+    let doubled = |digit: u32| if digit > 4 { digit * 2 - 9 } else { digit * 2 };
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(place, &digit)| {
+            if place % 2 == 1 {
+                doubled(digit)
+            } else {
+                digit
+            }
+        })
+        .sum();
+    sum.is_multiple_of(10)
+}
+
 /// Four numbers from 0 to 255 joined by full stops.
 fn ipv4_parts() -> [Step; 7] {
     let part = || Step::number(3, 255);
@@ -680,6 +745,8 @@ pub const IMEI: &str = "IMEI";
 pub const CARD_NUMBER: &str = "CARD_NUMBER";
 /// Kind of international bank account numbers.
 pub const IBAN: &str = "IBAN";
+/// Kind of what is written as an IBAN and has other check digits.
+pub const LIKE_IBAN: &str = "LIKE_IBAN";
 /// Kind of Bitcoin addresses.
 pub const BITCOIN_ADDRESS: &str = "BITCOIN_ADDRESS";
 /// Kind of Ethereum addresses.
@@ -1893,35 +1960,27 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: IBAN,
         group: Group::Finance,
-        summary: "Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four",
-        source: "ISO 13616 as summarised in Wikipedia, International Bank Account Number: up to 34 characters, 15 at the least, printed in groups of four",
+        summary: "Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four, with the check digits its other characters give",
+        source: "ISO 13616 as summarised in Wikipedia, International Bank Account Number: up to 34 characters, 15 at the least, printed in groups of four. The two digits are check digits: with the first four characters moved to the end and each letter read as a number from 10 to 35, the whole number leaves 1 when divided by 97 (ISO 7064, MOD 97-10). The length each country gives its numbers is not checked",
         matches: &[
             ("GB29NWBK60161331926819", "GB29NWBK60161331926819"),
             ("GB29 NWBK 6016 1331 9268 19.", "GB29 NWBK 6016 1331 9268 19"),
             ("KZ17877780479W8988YS,", "KZ17877780479W8988YS"),
         ],
-        rejects: &["GB29NWBK6016", "gb29nwbk60161331926819", "G129NWBK60161331926819", "GB29 NWBK 6016"],
-        build: || {
-            let body = || upper() | digit();
-            Box::new(
-                Pattern::new(
-                    IBAN,
-                    [
-                        Step::exactly(2, upper()),
-                        Step::exactly(2, digit()),
-                        Step::either([
-                            vec![Step::between(11, 30, body())],
-                            vec![Step::repeat(
-                                8,
-                                [text(" "), Step::between(1, 4, body())],
-                            )],
-                        ]),
-                        end(),
-                    ],
-                )
-                .with_count(body(), 15, 34),
-            )
-        },
+        rejects: &["GB29NWBK6016", "gb29nwbk60161331926819", "G129NWBK60161331926819", "GB29 NWBK 6016", "GB29NWBK60161331926818", "GB28 NWBK 6016 1331 9268 19"],
+        build: || Box::new(iban_form(IBAN).with_check(iban_check)),
+    },
+    Entry {
+        kind: LIKE_IBAN,
+        group: Group::Finance,
+        summary: "What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped",
+        source: "The form of `IBAN`, without the check of ISO 7064. Given after `IBAN`, it takes what fails that check, so that no shorter number is read out of it",
+        matches: &[
+            ("GB29NWBK60161331926818", "GB29NWBK60161331926818"),
+            ("GB28 NWBK 6016 1331 9268 19.", "GB28 NWBK 6016 1331 9268 19"),
+        ],
+        rejects: &["GB29NWBK6016", "gb29nwbk60161331926818", "G129NWBK60161331926818", "GB29 NWBK 6016"],
+        build: || Box::new(iban_form(LIKE_IBAN)),
     },
     Entry {
         kind: CH_UID,
@@ -1949,10 +2008,10 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: ISIN,
         group: Group::Finance,
-        summary: "Two capitals, nine capitals and digits with a digit among them, and a digit",
-        source: "ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is not computed. The country code is not checked against ISO 3166",
-        matches: &[("US0378331005", "US0378331005"), ("NL0000234567.", "NL0000234567"), ("GB00BH4HKS39 x", "GB00BH4HKS39")],
-        rejects: &["US037833100", "US03783310055", "us0378331005", "US037833100A", "USABCDEFGHI5", "U50378331005"],
+        summary: "Two capitals, nine capitals and digits with a digit among them, and the check digit they give",
+        source: "ISO 6166 as summarised in Wikipedia, International Securities Identification Number: a country code, a national identifier of nine characters and a check digit, which is that of Luhn's formula over the digits, each letter read as a number from 10 to 35. The country code is not checked against ISO 3166",
+        matches: &[("US0378331005", "US0378331005"), ("NL0000009165.", "NL0000009165"), ("GB00BH4HKS39 x", "GB00BH4HKS39")],
+        rejects: &["US037833100", "US03783310055", "us0378331005", "US037833100A", "USABCDEFGHI5", "U50378331005", "US0378331004", "NL0000234567"],
         build: || {
             Box::new(
                 Pattern::new(
@@ -1964,7 +2023,8 @@ const ENTRIES: &[Entry] = &[
                         end_of_identifier(),
                     ],
                 )
-                .with_count(digit(), 3, 10),
+                .with_count(digit(), 3, 10)
+                .with_check(isin_check),
             )
         },
     },

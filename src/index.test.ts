@@ -27,6 +27,7 @@ import {
   text,
   trimEnd,
   words,
+  yielding,
 } from "./index.js";
 
 /** The steps the engine knows: it lists them when it refuses one. */
@@ -129,6 +130,51 @@ describe("Lexer", () => {
       { kind: "IPV4", start: 30, end: 42, text: "192.168.1.20" },
       { kind: "MAC_ADDRESS", start: 44, end: 61, text: "1d:d8:97:09:54:39" },
     ]);
+  });
+
+  test("a matcher gives way to one that starts inside its token", () => {
+    const digits = range("0", "9");
+    const group = (kind: string, count: number) =>
+      matcher(kind, [
+        run(digits),
+        repeat(count - 1, [text(" "), run(digits)]),
+        not([letter, digit]),
+      ]);
+    const pair = matcher("PAIR", [text("22 33"), not([letter, digit])]);
+    const row = group("ROW", 4);
+    const kinds = (lexer: InstanceType<typeof Lexer>, written: string) =>
+      [...lexer.tokens(written)]
+        .filter((token) => token.kind !== "WHITE_SPACE")
+        .map((token) => [token.kind, token.text]);
+    // The row starts first and takes the pair with it.
+    expect(kinds(new Lexer([pair, row]), "11 22 33")).toEqual([
+      ["ROW", "11 22 33"],
+    ]);
+    expect(
+      kinds(new Lexer([pair, yielding(row, ["PAIR"])]), "11 22 33 and 11 22"),
+    ).toEqual([
+      ["LIKE_NUMBER", "11"],
+      ["PAIR", "22 33"],
+      ["WORD", "and"],
+      ["ROW", "11 22"],
+    ]);
+    // Inside a run of digits no token starts.
+    expect(kinds(new Lexer([pair, yielding(row, ["PAIR"])]), "122 33")).toEqual(
+      [["ROW", "122 33"]],
+    );
+    expect(
+      () => new Lexer([yielding(pair, ["ROW"]), yielding(row, ["PAIR"])]),
+    ).toThrow("matchers give way to each other in a circle: PAIR > ROW");
+  });
+
+  test("the catalog checks the digits of an IBAN and of an ISIN", () => {
+    const lexer = new Lexer(catalog.of("IBAN", "LIKE_IBAN", "ISIN"));
+    const kinds = (written: string) =>
+      [...lexer.tokens(written)].map((token) => token.kind);
+    expect(kinds("GB29 NWBK 6016 1331 9268 19")).toEqual(["IBAN"]);
+    expect(kinds("GB28 NWBK 6016 1331 9268 19")).toEqual(["LIKE_IBAN"]);
+    expect(kinds("US0378331005")).toEqual(["ISIN"]);
+    expect(kinds("US0378331004")).toEqual(["ALPHA_NUMERIC_SEQUENCE"]);
   });
 
   test("a token is read by its index", () => {

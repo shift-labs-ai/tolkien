@@ -3,7 +3,8 @@
 use std::fmt;
 use std::iter::FusedIterator;
 
-use crate::matcher::{ask, Matcher};
+use crate::chars::is_letter_or_digit;
+use crate::matcher::{match_at, Matcher};
 use crate::matchers;
 use crate::shortcuts;
 
@@ -33,6 +34,9 @@ pub enum Error {
     /// These matchers override each other in a circle: each one overrides
     /// the next and the last one overrides the first, so no order exists.
     OverrideCycle(Vec<&'static str>),
+    /// These matchers give way to each other in a circle: each one yields
+    /// to the next and the last one to the first, so none could stand.
+    YieldCycle(Vec<&'static str>),
 }
 
 impl fmt::Display for Error {
@@ -44,6 +48,13 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "matchers override each other in a circle: {}",
+                    kinds.join(" > ")
+                )
+            }
+            Error::YieldCycle(kinds) => {
+                write!(
+                    f,
+                    "matchers give way to each other in a circle: {}",
                     kinds.join(" > ")
                 )
             }
@@ -59,6 +70,14 @@ impl std::error::Error for Error {}
 /// that matches, then continues after that token. A character that no matcher
 /// claims becomes a one-character [`OTHER`] token, so the tokens always cover
 /// the whole text with no gaps and no overlaps.
+///
+/// # Giving way
+///
+/// A matcher may [give way](Matcher::yields) to others. Its token is taken
+/// only where none of them finds a token that starts inside it, so a
+/// token that begins earlier does not hide a surer one: a phone number
+/// that gives way to a card number is none where a card number starts
+/// two digits into it.
 ///
 /// # Order
 ///
@@ -88,6 +107,9 @@ impl std::error::Error for Error {}
 /// ```
 pub struct Lexer {
     matchers: Vec<Box<dyn Matcher>>,
+    /// For every matcher, the matchers it gives way to, as indexes into
+    /// `matchers`. Most give way to none.
+    yields_to: Vec<Vec<u16>>,
     /// For every ASCII character, the matchers that can start with it, as
     /// indexes into `matchers` in the order they are tried. The list of
     /// character `c` is `candidates[starts[c]..starts[c + 1]]`.
@@ -120,6 +142,7 @@ impl Lexer {
             }
         }
         let matchers = order(matchers)?;
+        let yields_to = yields_to(&matchers)?;
         let mut candidates = Vec::new();
         let mut starts = [0; 129];
         for ascii in 0..128u8 {
@@ -133,6 +156,7 @@ impl Lexer {
         starts[128] = candidates.len() as u32;
         Ok(Self {
             matchers,
+            yields_to,
             candidates,
             starts,
             added: None,
@@ -204,6 +228,45 @@ impl Lexer {
         Ok(lexer)
     }
 
+    /// The kind and the end of the token that matcher `index` finds at
+    /// byte offset `start` of `text`, where it gives way to none there.
+    #[inline]
+    fn ask(&self, index: usize, text: &str, start: usize) -> Option<(&'static str, usize)> {
+        let matcher = self.matchers[index].as_ref();
+        let end = match_at(matcher, text, start)?;
+        if !self.yields_to[index].is_empty() && self.gives_way(index, text, start, end) {
+            return None;
+        }
+        Some((matcher.kind(), end))
+    }
+
+    /// True when a matcher that matcher `index` gives way to finds a token
+    /// that starts in `start..end` of `text`: at `start`, or where a token
+    /// can start, which is not between two letters or digits.
+    ///
+    /// It is asked only of a token a matcher found, which is one in many,
+    /// and it is kept out of the loop over the tokens.
+    #[cold]
+    fn gives_way(&self, index: usize, text: &str, start: usize, end: usize) -> bool {
+        let mut inside = false;
+        let mut at = start;
+        for c in text[start..end].chars() {
+            let here = is_letter_or_digit(c);
+            if !(inside && here) {
+                let found = self.yields_to[index].iter().any(|&other| {
+                    self.matchers[other as usize].can_start(c)
+                        && self.ask(other as usize, text, at).is_some()
+                });
+                if found {
+                    return true;
+                }
+            }
+            inside = here;
+            at += c.len_utf8();
+        }
+        false
+    }
+
     /// The matchers that can start with the ASCII character `first`, as
     /// indexes into `matchers` in the order they are tried.
     #[inline]
@@ -227,12 +290,11 @@ impl Lexer {
             self.candidates_at(first)
                 .iter()
                 .filter(|&&index| index as usize >= from)
-                .find_map(|&index| ask(self.matchers[index as usize].as_ref(), text, start))
+                .find_map(|&index| self.ask(index as usize, text, start))
         } else {
-            self.matchers[from..]
-                .iter()
-                .filter(|matcher| matcher.can_start(first))
-                .find_map(|matcher| ask(matcher.as_ref(), text, start))
+            (from..self.matchers.len())
+                .filter(|&index| self.matchers[index].can_start(first))
+                .find_map(|index| self.ask(index, text, start))
         };
         found.unwrap_or((OTHER, start + first.len_utf8()))
     }
@@ -261,12 +323,11 @@ impl Lexer {
             self.candidates_at(first)
                 .iter()
                 .take_while(|&&index| (index as usize) < added)
-                .find_map(|&index| ask(self.matchers[index as usize].as_ref(), text, start))
+                .find_map(|&index| self.ask(index as usize, text, start))
         } else {
-            self.matchers[..added]
-                .iter()
-                .filter(|matcher| matcher.can_start(first))
-                .find_map(|matcher| ask(matcher.as_ref(), text, start))
+            (0..added)
+                .filter(|&index| self.matchers[index].can_start(first))
+                .find_map(|index| self.ask(index, text, start))
         };
         found
             .or_else(|| shortcuts::token(text, start))
@@ -519,6 +580,54 @@ fn order(matchers: Vec<Box<dyn Matcher>>) -> Result<Vec<Box<dyn Matcher>>, Error
         .into_iter()
         .filter_map(|index| waiting[index].take())
         .collect())
+}
+
+/// For every matcher, the matchers it [gives way to](Matcher::yields), as
+/// indexes into `matchers`. A kind no matcher has is passed over: the
+/// same matcher serves in lexers with and without it.
+fn yields_to(matchers: &[Box<dyn Matcher>]) -> Result<Vec<Vec<u16>>, Error> {
+    let index_of = |kind: &str| matchers.iter().position(|matcher| matcher.kind() == kind);
+    let yields_to: Vec<Vec<u16>> = matchers
+        .iter()
+        .map(|matcher| {
+            let others = matcher.yields().iter().filter_map(|kind| index_of(kind));
+            others.map(|other| other as u16).collect()
+        })
+        .collect();
+
+    /// Follows what matcher `index` gives way to. `path` holds the
+    /// matchers on the way, each giving way to the next.
+    fn follow(
+        index: usize,
+        yields_to: &[Vec<u16>],
+        done: &mut [bool],
+        path: &mut Vec<usize>,
+    ) -> Option<Vec<usize>> {
+        if let Some(first) = path.iter().position(|&on_path| on_path == index) {
+            return Some(path[first..].to_vec());
+        }
+        if done[index] {
+            return None;
+        }
+        path.push(index);
+        for &other in &yields_to[index] {
+            if let Some(circle) = follow(other as usize, yields_to, done, path) {
+                return Some(circle);
+            }
+        }
+        path.pop();
+        done[index] = true;
+        None
+    }
+
+    let mut done = vec![false; matchers.len()];
+    for index in 0..matchers.len() {
+        if let Some(circle) = follow(index, &yields_to, &mut done, &mut Vec::new()) {
+            let kinds = circle.iter().map(|&i| matchers[i].kind()).collect();
+            return Err(Error::YieldCycle(kinds));
+        }
+    }
+    Ok(yields_to)
 }
 
 /// The tokens of one text. Created by [`Lexer::tokens`].

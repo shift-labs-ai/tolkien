@@ -44,6 +44,9 @@ for [Node and for browsers](#from-javascript), and a
 - **Order.** Matchers are tried in the order they are given. A matcher may
   list kinds it overrides: it is then tried before them, wherever it was
   given, and no other matcher changes place.
+- **Giving way.** A token hides what starts inside it. A matcher may list
+  kinds it gives way to: its token is then none where one of them finds
+  a token that starts inside it, and the next matcher is asked.
 - **Full coverage.** Every byte of the text belongs to exactly one token. A
   character no matcher claims becomes a one-character `OTHER` token.
 - **Linear time.** No built-in matcher reads far ahead and then gives up, so
@@ -119,7 +122,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Fifty-two more matchers, for what some texts hold and some users look
+Fifty-three more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -174,9 +177,10 @@ On the command line, `tolkien --catalog` adds them all.
 | `URI_WITH_PASSWORD` | secrets | An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone | `postgres://reporter:Quiet-Harbor-44@db.example:5432/app` |
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
 | `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
-| `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four | `GB29NWBK60161331926819` |
+| `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four, with the check digits its other characters give | `GB29NWBK60161331926819` |
+| `LIKE_IBAN` | finance | What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped | `GB29NWBK60161331926818` |
 | `CH_UID` | finance | `CHE` and nine digits: together, or after a dash in three groups of three joined by full stops | `CHE-123.456.788` |
-| `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and a digit | `US0378331005` |
+| `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and the check digit they give | `US0378331005` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
 | `CASHTAG` | finance | `$` and one to six capital letters, then a full stop or an underscore and one or two more, or not | `$AAPL` |
 | `IMEI` | personal | Digits in groups of 2, 6, 6 and 1 joined by dashes, or with a last group of 2 for the number with a software version | `39-650908-828872-7` |
@@ -230,7 +234,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all fifty-two the texts of the [speed table](#speed) lex at 70 to
+  all fifty-three the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page
@@ -472,6 +476,24 @@ const cards = lexer.tokens(text).ofKind("CARD_NUMBER");
 
 A rule over the whole token, such as a checksum, is a check of your own on
 the tokens that come back: `cards.filter((card) => luhn(card.text))`.
+
+A token hides what starts inside it: a row of digits that starts two
+digits before a card number takes the card with it. `yielding` says which
+kinds a matcher gives way to. Its token is then none where one of them
+finds a token that starts inside it, and the lexer asks the next matcher:
+
+```ts
+import { catalog, Lexer, yielding } from "@shiftlabs/tolkien";
+
+const [phone] = catalog.of("PHONE_NUMBER");
+const lexer = new Lexer([
+  ...catalog.of("CARD_NUMBER"),
+  yielding(phone, ["CARD_NUMBER"]),
+]);
+```
+
+In Rust it is [`Matcher::yields`]. Giving way in a circle is an error
+when the lexer is built, as overriding in a circle is.
 
 The tokens of a text are kept as two arrays of numbers. Going through them
 with `for...of` makes an object for each; on a long text,

@@ -739,6 +739,92 @@ fn an_overriding_matcher_wins_wherever_it_was_given() {
     );
 }
 
+/// A matcher that gives way to the kinds it names.
+struct Yielding(
+    &'static str,
+    &'static [&'static str],
+    fn(&mut Cursor<'_>) -> bool,
+);
+
+impl Matcher for Yielding {
+    fn kind(&self) -> &'static str {
+        self.0
+    }
+
+    fn yields(&self) -> &'static [&'static str] {
+        self.1
+    }
+
+    fn matches(&self, cur: &mut Cursor<'_>) -> bool {
+        (self.2)(cur)
+    }
+}
+
+/// Digits and the single spaces between them.
+fn row(cur: &mut Cursor<'_>) -> bool {
+    let mut any = false;
+    loop {
+        if cur.advance_while(|c| c.is_ascii_digit()) == 0 {
+            return any;
+        }
+        any = true;
+        let mark = cur.clone();
+        if !(cur.advance_if(|c| c == ' ') && cur.peek().is_some_and(|c| c.is_ascii_digit())) {
+            *cur = mark;
+            return true;
+        }
+    }
+}
+
+fn pair(cur: &mut Cursor<'_>) -> bool {
+    cur.advance_str("22 33")
+}
+
+#[test]
+fn a_matcher_gives_way_to_one_that_starts_inside_its_token() {
+    // ROW starts first and takes the pair with it.
+    let lexer = Lexer::new([probe("PAIR", &[], pair), probe("ROW", &[], row)]).unwrap();
+    assert_eq!(kinds_and_texts(&lexer, "11 22 33"), [("ROW", "11 22 33")]);
+
+    let lexer = Lexer::new([
+        probe("PAIR", &[], pair),
+        Box::new(Yielding("ROW", &["PAIR", "NO_SUCH_KIND"], row)),
+    ])
+    .unwrap();
+    // Where ROW gives way the next matcher is asked, and there is none.
+    assert_eq!(
+        kinds_and_texts(&lexer, "11 22 33 4"),
+        [
+            (OTHER, "1"),
+            (OTHER, "1"),
+            (OTHER, " "),
+            ("PAIR", "22 33"),
+            (OTHER, " "),
+            ("ROW", "4")
+        ]
+    );
+    // It gives way at its own first character too, whatever the order.
+    assert_eq!(kinds_and_texts(&lexer, "22 33 4")[0], ("PAIR", "22 33"));
+    // Between two digits no token starts: this pair is inside a number.
+    assert_eq!(kinds_and_texts(&lexer, "122 33"), [("ROW", "122 33")]);
+}
+
+#[test]
+fn giving_way_in_a_circle_is_an_error() {
+    let error = Lexer::new([
+        Box::new(Yielding("A", &["B"], row)) as Box<dyn Matcher>,
+        Box::new(Yielding("B", &["C"], row)),
+        Box::new(Yielding("C", &["A"], row)),
+        Box::new(Yielding("D", &["A"], row)),
+    ])
+    .unwrap_err();
+    assert_eq!(error, Error::YieldCycle(vec!["A", "B", "C"]));
+    assert_eq!(
+        error.to_string(),
+        "matchers give way to each other in a circle: A > B > C"
+    );
+}
+
 #[test]
 fn overrides_order_a_chain_and_ignore_unknown_kinds() {
     fn never(_: &mut Cursor<'_>) -> bool {
