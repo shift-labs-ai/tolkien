@@ -8,20 +8,22 @@
 //! run, which is timed. Then, for `--seconds` (default 30), documents are
 //! picked at random, cut to a window, mutated and checked again.
 //!
-//! Three lexers are checked: the default one and the default one with the
-//! whole catalog added, on every text, and the default one with one group
-//! of the catalog on every mutated text, a different group from text to
-//! text. Between them they run every built-in matcher, every matcher of
-//! the catalog, patterns and matchers written by hand, and a lexer whose
-//! shortcuts are in use for some first characters and not for others.
+//! Four lexers are checked: the default one, the default one with the
+//! whole catalog added, and that one with its looser forms giving way to
+//! surer ones, on every text; and the default one with one group of the
+//! catalog on every mutated text, a different group from text to text.
+//! Between them they run every built-in matcher, every matcher of the
+//! catalog, patterns and matchers written by hand, a lexer whose
+//! shortcuts are in use for some first characters and not for others,
+//! and matchers that give way to added and to built-in kinds.
 //!
 //! A check is a property that must hold for any text:
 //!
 //! - `coverage`: the tokens cover the text with no gap, overlap or empty token.
 //! - `reference`: the tokens are those of asking every matcher at every
-//!   position, in order. The lexer skips matchers that cannot start with a
-//!   character and knows the commonest tokens outright; neither may change
-//!   an answer.
+//!   position, in order, each giving way to the kinds it yields to. The
+//!   lexer skips matchers that cannot start with a character and knows
+//!   the commonest tokens outright; neither may change an answer.
 //! - `kind`: no `OTHER`, `LETTER` or `DIGIT` token appears.
 //! - `parallel`: lexed in pieces on several threads, the text gives the
 //!   same tokens. One text in sixteen is checked: threads are slow to start.
@@ -56,6 +58,76 @@ struct Finding {
     check: &'static str,
     kind: &'static str,
     detail: String,
+}
+
+/// A matcher that gives way to the kinds it is told.
+struct Yielding {
+    matcher: Box<dyn Matcher>,
+    yields: &'static [&'static str],
+}
+
+impl Matcher for Yielding {
+    fn kind(&self) -> &'static str {
+        self.matcher.kind()
+    }
+
+    fn overrides(&self) -> &'static [&'static str] {
+        self.matcher.overrides()
+    }
+
+    fn yields(&self) -> &'static [&'static str] {
+        self.yields
+    }
+
+    fn can_start(&self, first: char) -> bool {
+        self.matcher.can_start(first)
+    }
+
+    fn matches(&self, cur: &mut tolkien::Cursor<'_>) -> bool {
+        self.matcher.matches(cur)
+    }
+}
+
+/// The forms of the catalog whose shape many things have, and what each
+/// gives way to: forms that are nothing else, and the dates, mail
+/// addresses and URLs of the built-in matchers, which stand after them.
+const GIVING_WAY: &[(&str, &[&str])] = &[
+    (
+        catalog::PHONE_NUMBER,
+        &[
+            catalog::CARD_NUMBER,
+            catalog::IPV4,
+            catalog::IBAN,
+            catalog::VIN,
+            catalog::US_SSN,
+            DATE_ISO_8601,
+            DATE,
+            LIKE_EMAIL,
+        ],
+    ),
+    (
+        catalog::CARD_NUMBER,
+        &[catalog::IPV4, catalog::VIN, DATE_ISO_8601, DATE],
+    ),
+    (catalog::LIKE_CARD_NUMBER, &[catalog::IPV4, DATE_ISO_8601]),
+    (catalog::US_SSN, &[catalog::FR_NIR, catalog::CH_AHV, DATE]),
+    (catalog::LIKE_IBAN, &[catalog::VIN, catalog::UK_NINO]),
+    (catalog::URI, &[LIKE_EMAIL, LIKE_URL]),
+    (catalog::HTTP_COOKIE, &[catalog::JWT]),
+];
+
+/// The whole catalog, with the forms of [`GIVING_WAY`] giving way.
+fn catalog_giving_way() -> Vec<Box<dyn Matcher>> {
+    catalog::all()
+        .into_iter()
+        .map(|matcher| {
+            let found = GIVING_WAY.iter().find(|(kind, _)| *kind == matcher.kind());
+            match found {
+                Some(&(_, yields)) => Box::new(Yielding { matcher, yields }) as Box<dyn Matcher>,
+                None => matcher,
+            }
+        })
+        .collect()
 }
 
 /// A lexer, and the matchers it has to agree with.
@@ -960,6 +1032,7 @@ fn main() -> ExitCode {
 
     let default = Checker::new("the default lexer", Vec::new);
     let whole_catalog = Checker::new("the whole catalog", catalog::all);
+    let giving_way = Checker::new("the catalog, giving way", catalog_giving_way);
     let groups = [
         Checker::new("the network group", || catalog::group(Group::Network)),
         Checker::new("the secrets group", || catalog::group(Group::Secrets)),
@@ -981,6 +1054,7 @@ fn main() -> ExitCode {
         bytes += doc.len();
         report.check(&default, doc, &mut rng);
         report.check(&whole_catalog, doc, &mut rng);
+        report.check(&giving_way, doc, &mut rng);
     }
     println!(
         "documents: {} checked, {:.1} MB, {:.1} s",
@@ -995,7 +1069,7 @@ fn main() -> ExitCode {
     let units = run_units(&pieces);
     for unit in &units {
         let text = unit.repeat(RUN / unit.len());
-        for checker in [&default, &whole_catalog] {
+        for checker in [&default, &whole_catalog, &giving_way] {
             let (_, elapsed) = checker.timed(&text);
             if let Some(finding) = checker.too_slow(&text, elapsed) {
                 report.record(checker, &text, finding);
@@ -1018,6 +1092,7 @@ fn main() -> ExitCode {
             mutations += 1;
             report.check(&default, &text, &mut rng);
             report.check(&whole_catalog, &text, &mut rng);
+            report.check(&giving_way, &text, &mut rng);
             let group = &groups[rng.below(groups.len())];
             report.check(group, &text, &mut rng);
         }

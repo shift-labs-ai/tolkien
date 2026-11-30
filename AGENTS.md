@@ -67,7 +67,7 @@ bun run dev -- -t "some text"   # the command, from source
 - `rust/tests/lexer.rs`: tests of the lexer as a whole
 - `rust/tests/support/reference.rs`: the plain way to lex, every matcher asked
   at every position; the tests and the fuzzer both include it and compare
-  the lexer with it. It knows nothing of giving way
+  the lexer with it, giving way included
 - `rust/tests/custom.rs`: matchers written as a user writes them, by hand and
   as patterns, added with `Lexer::with` and compared with asking every
   matcher and with each other
@@ -91,7 +91,8 @@ bun run dev -- -t "some text"   # the command, from source
   but publish
 - `tools/verify.sh`: every check, for CI and for a person
 - `rust/examples/fuzz.rs`: the fuzzer, over the default lexer, the whole
-  catalog and each group of it; its `shape` function states every built-in
+  catalog, the catalog with its looser forms giving way, and each group
+  of it; its `shape` function states every built-in
   kind's rules a second time, independently of the matchers, and its long
   runs are built from the examples of the catalog
 - `tools/corpora.py`, `tools/evaluate.py`: fetch the benchmark corpora and

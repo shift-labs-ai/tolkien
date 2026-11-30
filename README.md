@@ -262,10 +262,10 @@ cargo build --release && python3 ../tools/evaluate.py             # labelled spa
   they are the same when the text is lexed in pieces on several threads,
   every token of a built-in kind has the form its kind documents, a token
   on its own is the same token, a token depends on nothing before it but
-  one character, and the time is in proportion to the length. It checks three
-  lexers: the default one and the default one with the whole catalog on
-  every text, and the default one with one group of it on every mutated
-  text. The start of every example of the catalog is also repeated into a
+  one character, and the time is in proportion to the length. It checks four
+  lexers: the default one, the default one with the whole catalog, and
+  that one with its looser forms giving way to surer ones, on every
+  text; and the default one with one group of it on every mutated text. The start of every example of the catalog is also repeated into a
   long run and timed, which is where a matcher that reads without a bound
   shows. A failing text is cut down and printed.
 - **`tools/evaluate.py`** compares the tokens with the spans people labelled
