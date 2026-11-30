@@ -41,7 +41,7 @@ bun run dev -- -t "some text"   # the command, from source
 
 - `rust/src/cursor.rs`: `Cursor`, a byte position in a `&str` that matchers move
 - `rust/src/matcher.rs`: the `Matcher` trait (`kind`, `overrides`,
-  `can_start`, `matches`)
+  `yields`, `can_start`, `matches`)
 - `rust/src/lexer.rs`: `Lexer` (orders the matchers, runs them, also on several
   threads; `new` for any matchers, `with` for the built-in ones and more),
   `Token`, `Error`
@@ -50,7 +50,8 @@ bun run dev -- -t "some text"   # the command, from source
 - `rust/src/matchers/`: one file per built-in matcher; `mod.rs` holds `all()`,
   the default order
 - `rust/src/pattern.rs`: `Pattern`, a matcher built from a list of `Step`s over
-  `Class`es of characters: matchers as data, for users and for bindings
+  `Class`es of characters: matchers as data, for users and for bindings.
+  A count and a check are over the whole token (`with_count`, `with_check`)
 - `rust/src/catalog.rs`: the catalog, matchers that are offered and not in
   the default lexer; each is an `Entry` with its examples and its source
 - `docs/catalog.md`: where each form of the catalog is taken from, and what
@@ -66,7 +67,7 @@ bun run dev -- -t "some text"   # the command, from source
 - `rust/tests/lexer.rs`: tests of the lexer as a whole
 - `rust/tests/support/reference.rs`: the plain way to lex, every matcher asked
   at every position; the tests and the fuzzer both include it and compare
-  the lexer with it
+  the lexer with it. It knows nothing of giving way
 - `rust/tests/custom.rs`: matchers written as a user writes them, by hand and
   as patterns, added with `Lexer::with` and compared with asking every
   matcher and with each other
@@ -163,6 +164,13 @@ bun run dev -- -t "some text"   # the command, from source
   another moves up to just before it, and no matcher moves down. The
   built-in ones keep the order of `matchers::all()`, most specific first:
   adding a built-in matcher means choosing its place there.
+- **Giving way.** Order decides between two matchers at one place. A
+  token that starts earlier hides one that starts inside it, whatever
+  the order: a matcher that `yields` to a kind is none where that kind
+  starts inside its token (`gives_way` in `lexer.rs`). It reads only
+  what follows the start of the token, so a text is still lexed from
+  any token boundary. A matcher that gives way costs a second look at
+  each of its tokens: it is for the few forms that hide surer ones.
 - **Built on from outside.** `Lexer::with` puts a user's matchers before
   the built-in ones and keeps the shortcuts: the added matchers are asked
   first, each where it `can_start`. `rust/tests/custom.rs` is written with the
