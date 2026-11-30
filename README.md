@@ -205,7 +205,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `DK_CPR` | personal | Six digits of a date of birth, a dash and four digits | `160174-8515` |
 | `CZ_RODNE_CISLO` | personal | Six digits of a date of birth, a slash and three or four digits; with four, the number is one that eleven divides | `676107/4188` |
 | `RU_SNILS` | personal | Digits in three groups of three joined by dashes, a space or a dash, and the two check digits they give | `112-233-445 95` |
-| `US_ITIN` | personal | `9` and two digits, a dash, two digits from 70 to 99 without 89 and 93, a dash and four digits | `972-78-4468` |
+| `US_ITIN` | personal | `9` and two digits, a dash, two digits from 50 to 65, 70 to 88, 90 to 92 or 94 to 99, a dash and four digits | `972-78-4468` |
 | `RO_CNP` | personal | Thirteen digits: one from 1 to 9, six of a date of birth, two of a county, three, and the check digit they give | `1800101221144` |
 | `RU_INN` | personal | Twelve digits, of which the last two are the check digits the others give | `123456789047` |
 | `NO_FODSELSNUMMER` | personal | Eleven digits, six of a date of birth and five, together or with a space between the two, of which the last two are the check digits the others give | `22128939605` |
@@ -267,9 +267,11 @@ What to know:
   2009` is a `DATE` and not an `ORDINAL`.
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
-  that starts with any letter or any hex digit is asked at every word. With
-  all seventy-eight the texts of the [speed table](#speed) lex at 70 to
-  115 MB/s on one thread, and 230 to 380 MB/s on every core.
+  that starts with any letter or any hex digit is asked at every word, and
+  the national numbers of digits alone at every number: the twenty-four
+  of them cost a tenth to a fifth of the catalog's speed. With all
+  seventy-eight the texts of the [speed table](#speed) lex at 47 to 82
+  MB/s on one thread, and 160 to 310 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page
 each form is taken from, and where a matcher departs from it.
