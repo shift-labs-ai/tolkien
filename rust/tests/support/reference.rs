@@ -10,7 +10,7 @@ use tolkien::{Cursor, Matcher, OTHER};
 /// matcher takes is an `OTHER` token.
 ///
 /// This is what a [`tolkien::Lexer`] over the same matchers must give,
-/// however it gets there.
+/// however it gets there, where none of them gives way to another.
 pub fn tokens(matchers: &[Box<dyn Matcher>], text: &str) -> Vec<(&'static str, usize, usize)> {
     let mut tokens = Vec::new();
     let mut pos = 0;
