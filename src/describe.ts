@@ -62,9 +62,11 @@ export const yielding = <M extends Matcher>(
   kinds: readonly string[],
 ): M => ({ ...matcher, yields: [...(matcher.yields ?? []), ...kinds] });
 
-function parts(cls: Class): ClassPart[] {
-  return Array.isArray(cls) ? cls.flatMap(parts) : [cls as ClassPart];
+/** The parts of a class, as the engine is told of it. */
+export function partsOf(cls: Class): ClassPart[] {
+  return Array.isArray(cls) ? cls.flatMap(partsOf) : [cls as ClassPart];
 }
+const parts = partsOf;
 
 /** Each character of `chars`. */
 export const chars = (chars: string): Class => ({ chars });

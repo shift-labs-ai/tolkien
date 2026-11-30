@@ -60,17 +60,12 @@ impl JsLexer {
         }
     }
 
-    /// The extents of the values of `text` that start at `starts`, each
-    /// with its flags: three numbers a place, its start, its end and
-    /// where the reading stopped. `value` describes the values as JSON.
-    pub fn extents(
-        &self,
-        value: &str,
-        text: &str,
-        starts: &[u32],
-        flags: &[u8],
-    ) -> Result<Vec<u32>, JsError> {
-        let found = self.described.extents(value, text, starts, flags);
+    /// The values of `text` after the names `own`, which are indexes of
+    /// its tokens: four numbers a value, the index of its name, its start,
+    /// its end, and 1 where it is tied to its name. `walk` describes the
+    /// walk from a name to its value as JSON.
+    pub fn named(&self, walk: &str, text: &str, own: &[u32]) -> Result<Vec<u32>, JsError> {
+        let found = self.described.named(walk, text, own);
         found.map_err(|reason| JsError::new(&reason))
     }
 }

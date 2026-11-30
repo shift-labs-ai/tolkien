@@ -59,21 +59,21 @@ impl JsLexer {
         Ok(tokens)
     }
 
-    /// The extents of the values of `text` that start at `starts`, each
-    /// with its flags: three numbers a place, its start, its end and
-    /// where the reading stopped. `value` describes the values as JSON.
+    /// The values of `text` after the names `own`, which are indexes of
+    /// its tokens: four numbers a value, the index of its name, its start,
+    /// its end, and 1 where it is tied to its name. `walk` describes the
+    /// walk from a name to its value as JSON.
     #[napi(ts_return_type = "Uint32Array")]
-    pub fn extents(
+    pub fn named(
         &self,
         env: Env,
-        value: String,
+        walk: String,
         text: String,
-        starts: Uint32Array,
-        flags: Uint8Array,
+        own: Uint32Array,
     ) -> Result<JsTypedArray> {
         let found = self
             .described
-            .extents(&value, &text, &starts, &flags)
+            .named(&walk, &text, &own)
             .map_err(Error::from_reason)?;
         typed_array(&env, &found, TypedArrayType::Uint32)
     }

@@ -178,24 +178,40 @@ describe("Lexer", () => {
     expect(kinds("US0378331004")).toEqual(["ALPHA_NUMERIC_SEQUENCE"]);
   });
 
-  test("a value is cut from a place to where it ends", () => {
-    const lexer = new Lexer();
-    const input = 'é👍 {"id": "X1 Y2"}, pin 4821. zip 1012 AB, see';
-    const cut = (form: Parameters<typeof lexer.extents>[1], part: string) => {
-      const start = input.indexOf(part);
-      const quoted = input[start - 1] === '"';
-      const [extent] = lexer.extents(input, form, [{ start, opened: quoted }]);
-      return [input.slice(extent.start, extent.end), input.slice(extent.stop)];
-    };
-    expect(cut({}, "X1")).toEqual(["X1 Y2", '"}, pin 4821. zip 1012 AB, see']);
-    expect(cut({}, "4821")).toEqual(["4821", " zip 1012 AB, see"]);
-    const letters = matcher("PART", [exactly(2, range("A", "Z"))]);
-    expect(cut({ secondPart: letters }, "1012")[0]).toBe("1012 AB");
-    expect(cut({ ends: "," }, "1012")[0]).toBe("1012");
-    expect(lexer.extents(input, {}, [])).toEqual([]);
-    expect(() =>
-      lexer.extents(input, { end: "," } as never, [{ start: 0 }]),
-    ).toThrow("not a value");
+  test("a walk finds the value after each of its names", () => {
+    const name = matcher("NAME", [
+      words(["pin", "zip", "your"], { commonCases: true }),
+      not([letter, digit]),
+    ]);
+    const lexer = new Lexer([name]);
+    const input =
+      'é👍 PIN: 4821. the zip is 1012 AB, {"pin": "X1 Y2"} and your BW5SSX now';
+    const tokens = lexer.tokens(input);
+    const own = tokens.indexesOf("NAME");
+    const found = (form: Parameters<typeof lexer.named>[1], names = own) =>
+      lexer
+        .named(input, form, names)
+        .map(
+          (value) =>
+            `${tokens.text(value.name)}${value.tied ? "=" : " "}${input.slice(value.start, value.end)}`,
+        );
+    const part = matcher("PART", [exactly(2, range("A", "Z"))]);
+    const walk = { name: "NAME", reach: 6, ties: ["is"] };
+    expect(found({ ...walk, value: { secondPart: part } })).toEqual([
+      "PIN=4821",
+      "zip=1012 AB",
+      "pin=X1 Y2",
+      "your BW5SSX",
+    ]);
+    // A walk is given the names that are its own.
+    expect(found(walk, own.slice(1, 2))).toEqual(["zip=1012"]);
+    expect(found({ ...walk, starts: [range("A", "Z")] })).toEqual([
+      "your BW5SSX",
+    ]);
+    expect(found(walk, [])).toEqual([]);
+    expect(() => lexer.named(input, { name: "NAME" } as never, own)).toThrow(
+      "not a walk",
+    );
   });
 
   test("a token is read by its index", () => {

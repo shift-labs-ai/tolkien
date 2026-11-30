@@ -3,7 +3,12 @@
  * addon in Node, WebAssembly in a browser.
  */
 
-import type { Matcher, PatternMatcher } from "./describe.js";
+import {
+  type Class,
+  type Matcher,
+  type PatternMatcher,
+  partsOf,
+} from "./describe.js";
 
 /** A piece of the text and what it is. */
 export interface Token {
@@ -29,13 +34,8 @@ export interface TokenArrays {
 export interface EngineLexer {
   kinds(): string[];
   tokens(text: string): TokenArrays;
-  /** Three numbers a place: the start, the end and the stop of its value. */
-  extents(
-    value: string,
-    text: string,
-    starts: Uint32Array,
-    flags: Uint8Array,
-  ): Uint32Array;
+  /** Four numbers a value: the index of its name, its start, its end, and 1 where it is tied. */
+  named(walk: string, text: string, own: Uint32Array): Uint32Array;
 }
 
 /**
@@ -55,24 +55,50 @@ export interface ValueForm {
   keepsMarks?: boolean;
 }
 
-/** A place a value starts at. */
-export interface Place {
-  /** Index of its first character in the text: where a token starts. */
-  start: number;
-  /** True when the character before it may open the value: a quote, a bracket, the `>` of a tag. */
-  opened?: boolean;
-  /** True when the value is the whole of a field: where it also ends its line, a value that keeps its marks keeps those at its end. */
-  field?: boolean;
+/**
+ * A walk from a name to the value that stands after it. The names are
+ * tokens of a kind you chose, and the walk knows no word of any
+ * language: the words that tie a value to its name are given to it.
+ *
+ * A value is tied to its name by a sign (`:`, `=`, `>`), by a quote or a
+ * bracket, by one of `ties`, or by one of `verbs` a few words on. Or it
+ * only stands after its name. Markup between the two is passed over.
+ */
+export interface NamedForm {
+  /** The kind of the tokens that are names. */
+  name: string;
+  /** The kind of tokens that are names too, and name nothing: words that lead to a value, as `your` does. */
+  lead?: string;
+  /** Kinds of token that are words, beside `WORD`. */
+  words?: string[];
+  /** Where a value ends. */
+  value?: ValueForm;
+  /** A value follows its name within this many tokens that are no white space. */
+  reach: number;
+  /** Words that tie a value to its name, in lower case: `is`, `of`. */
+  ties?: string[];
+  /** Verbs that tie a value to a name up to `between` words back, in lower case. */
+  verbs?: string[];
+  between?: number;
+  /** Words that only say the value is a number, and are a part of the name: `number`. */
+  numbers?: string[];
+  /** Words that are passed over where the second of the pair, which ties, follows: `["such", "as"]`. */
+  pairs?: [first: string, second: string][];
+  /** For a value that stands one space after its name and nowhere else: what it starts with. */
+  starts?: Class;
+  /** True for names that count only as words of a sentence: after a space or at the start of a line, with a small letter in them. */
+  inProse?: boolean;
 }
 
-/** Where a value is in a text. */
-export interface Extent {
-  /** Index of its first character: the place asked about, or one sign before or after it. */
+/** A value found after a name. */
+export interface NamedValue {
+  /** The index of the name's token. */
+  name: number;
+  /** Index of the value's first character in the text, and just past its last. A value may be empty or a word: what it has to be is yours to say. */
   start: number;
-  /** Index just past its last character. */
   end: number;
-  /** Where the reading stopped: the start of the token that ended the value, or the end of the text. */
-  stop: number;
+  /** True when a sign, a quote, a word or a verb ties the value to its name, and false when it only stands after it. */
+  tied: boolean;
 }
 
 /**
@@ -223,6 +249,20 @@ export function catalogOver(read: () => string): Catalog {
   };
 }
 
+/** Each walk as the engine is told of it: a walk is described once. */
+const described = new WeakMap<NamedForm, string>();
+function describe(form: NamedForm): string {
+  let walk = described.get(form);
+  if (walk === undefined) {
+    walk = JSON.stringify({
+      ...form,
+      ...(form.starts && { starts: partsOf(form.starts) }),
+    });
+    described.set(form, walk);
+  }
+  return walk;
+}
+
 /** The `Lexer` class over an engine that builds lexers. */
 export function lexerOver(create: (matchers: string) => EngineLexer) {
   /**
@@ -249,28 +289,29 @@ export function lexerOver(create: (matchers: string) => EngineLexer) {
     }
 
     /**
-     * The extents of the values of `text` that start at `places`, each
-     * a value of the form `form`: where it starts, where it ends, and
-     * where the reading stopped. The text is read as this lexer's
-     * tokens, from each place on, in the engine.
+     * The values of `text` after the names `own`: indexes of its tokens,
+     * in their order, as `tokens(text).indexesOf` gives them. Several
+     * walks may share a lexer, and each is given the names that are its
+     * own: the name of another walk is a word to it. A name inside the
+     * value before it names nothing. The engine keeps the tokens of the
+     * text it lexed last, so the walks over one text lex it once.
      */
-    extents(text: string, form: ValueForm, places: readonly Place[]): Extent[] {
-      const starts = Uint32Array.from(places, (place) => place.start);
-      const flags = Uint8Array.from(
-        places,
-        (place) => (place.opened ? 1 : 0) | (place.field ? 2 : 0),
-      );
-      const found = this.#engine.extents(
-        JSON.stringify(form),
+    named(text: string, form: NamedForm, own: readonly number[]): NamedValue[] {
+      const found = this.#engine.named(
+        describe(form),
         text,
-        starts,
-        flags,
+        Uint32Array.from(own),
       );
-      return places.map((_, at) => ({
-        start: found[3 * at],
-        end: found[3 * at + 1],
-        stop: found[3 * at + 2],
-      }));
+      const values: NamedValue[] = [];
+      for (let at = 0; at < found.length; at += 4) {
+        values.push({
+          name: found[at],
+          start: found[at + 1],
+          end: found[at + 2],
+          tied: found[at + 3] === 1,
+        });
+      }
+      return values;
     }
   };
 }

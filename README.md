@@ -505,16 +505,22 @@ with `for...of` makes an object for each; on a long text,
 read one without making anything, and `tokens.indexesOf("CARD_NUMBER")`
 gives the indexes of the tokens of a kind.
 
-A value that stands after what names it (`password: hunter2`, `"key":
-"9f8a"`) ends the same way whatever it is: at white space, or at what
-closes the quote, bracket or tag it stands right after, without the
-signs that end a sentence. `lexer.extents(text, form, places)` cuts the
-values that start at the places you found, in the engine, by the
-lexer's own tokens. In Rust it is `tolkien::value::Value`.
+A value often stands after what names it: `password: hunter2`, `"key":
+"9f8a"`, `<td>Passport</td><td>X1234567</td>`, `the PIN for this card is
+4821`. `lexer.named(text, form, own)` walks from each name to its value
+in the engine: over what ties the two (a sign, a quote, markup, the
+words you give it), to where the value ends (white space, or what closes
+the quote, bracket or tag it stands after). The names are tokens of a
+kind of your own, and a walk knows no word of any language. In Rust it
+is `tolkien::value::Named`.
 
 ```ts
-const [value] = lexer.extents(text, { ends: "<?" }, [{ start, opened: true }]);
-text.slice(value.start, value.end);
+const names = matcher("NAME", [words(["password", "pin"], { commonCases: true }), not([letter, digit])]);
+const lexer = new Lexer([names]);
+const own = lexer.tokens(text).indexesOf("NAME");
+for (const value of lexer.named(text, { name: "NAME", reach: 6, ties: ["is"] }, own)) {
+  text.slice(value.start, value.end); // and value.tied
+}
 ```
 
 Through the addon the texts of the [speed table](#speed) lex at 220 to

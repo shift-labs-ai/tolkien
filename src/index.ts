@@ -9,8 +9,8 @@ export * from "./describe.js";
 export {
   type Catalog,
   type CatalogEntry,
-  type Extent,
-  type Place,
+  type NamedForm,
+  type NamedValue,
   type Token,
   Tokens,
   type ValueForm,

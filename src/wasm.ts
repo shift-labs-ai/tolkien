@@ -17,8 +17,8 @@ export * from "./describe.js";
 export {
   type Catalog,
   type CatalogEntry,
-  type Extent,
-  type Place,
+  type NamedForm,
+  type NamedValue,
   type Token,
   Tokens,
   type ValueForm,
@@ -41,8 +41,7 @@ function create(matchers: string): EngineLexer {
   const lexer = new WasmLexer(matchers);
   return {
     kinds: () => lexer.kinds(),
-    extents: (value, text, starts, flags) =>
-      lexer.extents(value, text, starts, flags),
+    named: (walk, text, own) => lexer.named(walk, text, own),
     tokens(text) {
       const arrays = lexer.tokens(text);
       try {

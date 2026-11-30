@@ -11,13 +11,14 @@
 //! is how JavaScript indexes a string.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
 
 use crate::pattern::{Class, Pattern, Step};
-use crate::value::Value;
-use crate::{catalog, Lexer, Matcher, Trie, OTHER};
+use crate::value::{Cut, Named, Value};
+use crate::{catalog, Lexer, Matcher, Token, Trie, OTHER};
 
 /// A matcher: one of the catalog by its kind, or a kind, the steps of
 /// its pattern and a count over the whole token. Either may say what it
@@ -61,7 +62,7 @@ impl Matcher for Yielding {
 }
 
 /// A [`Value`], named as its builders are.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ValueSpec {
     #[serde(default)]
@@ -88,10 +89,106 @@ fn value(spec: ValueSpec) -> Result<Value, String> {
     })
 }
 
-/// In the flags of a place: the character before it may open the value.
-const OPENED: u8 = 1;
-/// In the flags of a place: the value is the whole of a field.
-const FIELD: u8 = 2;
+/// A [`Named`], named as its builders are.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NamedSpec {
+    name: String,
+    lead: Option<String>,
+    #[serde(default)]
+    words: Vec<String>,
+    #[serde(default)]
+    value: ValueSpec,
+    reach: usize,
+    #[serde(default)]
+    ties: Vec<String>,
+    #[serde(default)]
+    verbs: Vec<String>,
+    #[serde(default)]
+    between: usize,
+    #[serde(default)]
+    numbers: Vec<String>,
+    #[serde(default)]
+    pairs: Vec<(String, String)>,
+    starts: Option<Vec<ClassPart>>,
+    #[serde(default)]
+    in_prose: bool,
+}
+
+fn named(spec: NamedSpec) -> Result<Named, String> {
+    let mut named = Named::new(kept(spec.name), value(spec.value)?, spec.reach)
+        .with_words(spec.words.into_iter().map(kept))
+        .tied_by(spec.ties)
+        .tied_by_verbs(spec.verbs, spec.between)
+        .with_number_words(spec.numbers)
+        .with_pairs(spec.pairs);
+    if let Some(lead) = spec.lead {
+        named = named.with_leads(kept(lead));
+    }
+    if let Some(starts) = spec.starts {
+        named = named.starting_with(class(starts)?);
+    }
+    Ok(if spec.in_prose {
+        named.in_prose()
+    } else {
+        named
+    })
+}
+
+/// A text and its tokens, kept for the walks that read them.
+struct Lexed {
+    text: String,
+    /// The kind, the start and the end of each token, in bytes.
+    spans: Vec<(&'static str, u32, u32)>,
+    /// For a text outside ASCII, where each UTF-16 code unit starts in
+    /// bytes, and the length of the text after them. In ASCII a code
+    /// unit is a byte, and this is empty.
+    units: Vec<u32>,
+}
+
+impl Lexed {
+    fn new(text: &str, tokens: &[Token<'_>]) -> Self {
+        let mut units = Vec::new();
+        if !text.is_ascii() {
+            for (at, c) in text.char_indices() {
+                units.extend(std::iter::repeat_n(at as u32, c.len_utf16()));
+            }
+            units.push(text.len() as u32);
+        }
+        let span = |token: &Token<'_>| (token.kind, token.start as u32, token.end as u32);
+        Self {
+            text: text.to_string(),
+            spans: tokens.iter().map(span).collect(),
+            units,
+        }
+    }
+
+    /// The byte offset `byte` in UTF-16 code units.
+    fn in_units(&self, byte: usize) -> u32 {
+        match self.units.is_empty() {
+            true => byte as u32,
+            false => self.units.partition_point(|&at| (at as usize) < byte) as u32,
+        }
+    }
+}
+
+impl Cut for Lexed {
+    fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    fn kind(&self, at: usize) -> &'static str {
+        self.spans[at].0
+    }
+
+    fn start(&self, at: usize) -> usize {
+        self.spans[at].1 as usize
+    }
+
+    fn end(&self, at: usize) -> usize {
+        self.spans[at].2 as usize
+    }
+}
 
 /// [`Pattern::with_count`].
 #[derive(Deserialize)]
@@ -300,9 +397,14 @@ pub(crate) struct Described {
     /// a text would cost more than lexing it. A slot holds an address and
     /// a place, and an empty one the address zero.
     places: Vec<(usize, u16)>,
-    /// The values that were described, each by its description: a caller
+    /// The walks that were described, each by its description: a caller
     /// describes the few it has again with every text.
-    values: Mutex<Vec<(String, Arc<Value>)>>,
+    walks: Mutex<Vec<(String, Arc<Named>)>>,
+    /// True once a walk was asked for: from then on the last text is kept
+    /// with its tokens, so that the walks over a text lex it no second
+    /// time.
+    keeps: AtomicBool,
+    last: Mutex<Option<Arc<Lexed>>>,
 }
 
 /// The tokens of a text: for each, the place of its kind in
@@ -350,7 +452,9 @@ impl Described {
             lexer,
             kinds,
             places,
-            values: Mutex::new(Vec::new()),
+            walks: Mutex::new(Vec::new()),
+            keeps: AtomicBool::new(false),
+            last: Mutex::new(None),
         })
     }
 
@@ -364,6 +468,9 @@ impl Described {
     /// started and the text is long enough to gain from them.
     pub(crate) fn tokens(&self, text: &str) -> TokenArrays {
         let tokens = self.lexer.tokens_parallel(text);
+        if self.keeps.load(Ordering::Relaxed) {
+            self.keep(Arc::new(Lexed::new(text, &tokens)));
+        }
         let mut arrays = TokenArrays {
             kinds: Vec::with_capacity(tokens.len()),
             ends: Vec::with_capacity(tokens.len()),
@@ -388,65 +495,61 @@ impl Described {
         arrays
     }
 
-    /// The value `described` as JSON, built once.
-    fn value(&self, described: &str) -> Result<Arc<Value>, String> {
-        let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, known)) = values.iter().find(|(spec, _)| spec == described) {
+    fn keep(&self, lexed: Arc<Lexed>) {
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(lexed);
+    }
+
+    /// `text` with its tokens: those kept where it is the text lexed
+    /// last.
+    fn lexed(&self, text: &str) -> Arc<Lexed> {
+        let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = last.as_ref().filter(|kept| kept.text == text) {
+            return kept.clone();
+        }
+        drop(last);
+        let lexed = Arc::new(Lexed::new(text, &self.lexer.tokens_parallel(text)));
+        self.keep(lexed.clone());
+        lexed
+    }
+
+    /// The walk `described` as JSON, built once.
+    fn walk(&self, described: &str) -> Result<Arc<Named>, String> {
+        let mut walks = self.walks.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, known)) = walks.iter().find(|(spec, _)| spec == described) {
             return Ok(known.clone());
         }
-        let spec: ValueSpec =
-            serde_json::from_str(described).map_err(|error| format!("not a value: {error}"))?;
-        let built = Arc::new(value(spec)?);
-        values.push((described.to_string(), built.clone()));
+        let spec: NamedSpec =
+            serde_json::from_str(described).map_err(|error| format!("not a walk: {error}"))?;
+        let built = Arc::new(named(spec)?);
+        walks.push((described.to_string(), built.clone()));
         Ok(built)
     }
 
-    /// The extents of the values of `text` that start at `starts`, each
-    /// with its `flags` ([`OPENED`], [`FIELD`]): for each its start, its
-    /// end and where the reading stopped ([`Value::extent`]). Every place
-    /// is in UTF-16 code units, and a start is where a token starts.
-    pub(crate) fn extents(
+    /// The values of `text` after the names `own`, which are indexes of
+    /// its tokens in their order ([`Named::values`]): for each value the
+    /// index of its name, its start and its end in UTF-16 code units, and
+    /// 1 where it is tied to its name.
+    pub(crate) fn named(
         &self,
         described: &str,
         text: &str,
-        starts: &[u32],
-        flags: &[u8],
+        own: &[u32],
     ) -> Result<Vec<u32>, String> {
-        let value = self.value(described)?;
-        if starts.len() != flags.len() {
-            return Err("a place has a start and its flags".to_string());
+        let walk = self.walk(described)?;
+        self.keeps.store(true, Ordering::Relaxed);
+        let lexed = self.lexed(text);
+        let own: Vec<usize> = own.iter().map(|&name| name as usize).collect();
+        if !own.is_sorted() || own.last().is_some_and(|&name| name >= lexed.len()) {
+            return Err("the names are indexes of tokens, in their order".to_string());
         }
-        // Where each code unit starts in bytes, for a text outside ASCII:
-        // in ASCII a code unit is a byte.
-        let mut bytes_of: Vec<u32> = Vec::new();
-        if !text.is_ascii() {
-            for (at, c) in text.char_indices() {
-                bytes_of.extend(std::iter::repeat_n(at as u32, c.len_utf16()));
-            }
-            bytes_of.push(text.len() as u32);
-        }
-        let to_bytes = |unit: u32| match bytes_of.is_empty() {
-            true => (unit as usize).min(text.len()),
-            false => bytes_of[(unit as usize).min(bytes_of.len() - 1)] as usize,
-        };
-        let to_units = |byte: usize| match bytes_of.is_empty() {
-            true => byte as u32,
-            false => bytes_of.partition_point(|&at| (at as usize) < byte) as u32,
-        };
-        let mut found = Vec::with_capacity(starts.len() * 3);
-        for (&start, &flags) in starts.iter().zip(flags) {
-            let start = to_bytes(start);
-            if !text.is_char_boundary(start) {
-                return Err(format!("no character starts at {start}"));
-            }
-            let extent = value.extent(
-                &self.lexer,
-                text,
-                start,
-                flags & OPENED != 0,
-                flags & FIELD != 0,
-            );
-            found.extend([extent.start, extent.end, extent.stop].map(to_units));
+        let mut found = Vec::new();
+        for value in walk.values_of(&lexed.text, &*lexed, &own) {
+            found.extend([
+                value.name as u32,
+                lexed.in_units(value.start),
+                lexed.in_units(value.end),
+                u32::from(value.tied),
+            ]);
         }
         Ok(found)
     }
@@ -722,39 +825,59 @@ mod tests {
         assert!(Described::new(&format!("[{}]", all.join(","))).is_ok());
     }
 
-    /// The extents of described values are those of [`Value::extent`], in
-    /// UTF-16 code units.
+    /// A described walk gives the values of [`Named::values`], in UTF-16
+    /// code units, and lexes a text once for all the walks over it.
     #[test]
-    fn values_are_cut_at_the_places_given() {
-        let described = Described::new("[]").unwrap();
-        let text = "é👍 id: \"X1 Y2\", pin 4821. zip 1012 AB x";
-        let at = |part: &str| {
-            text.encode_utf16().count() as u32
-                - text[text.find(part).unwrap()..].encode_utf16().count() as u32
-        };
-        let cut = |spec: &str, part: &str, flags: u8| {
-            let found = described
-                .extents(spec, text, &[at(part)], &[flags])
-                .unwrap();
-            let units: Vec<u16> = text.encode_utf16().collect();
-            String::from_utf16(&units[found[0] as usize..found[1] as usize]).unwrap()
-        };
-        assert_eq!(cut("{}", "X1", OPENED), "X1 Y2");
-        assert_eq!(cut("{}", "X1", 0), "X1");
-        assert_eq!(cut(r#"{"ends": "."}"#, "4821", 0), "4821");
-        let part = r#"{"secondPart": {"kind": "P", "steps": [
-            {"step": "run", "class": [{"range": ["A", "Z"]}], "min": 2, "max": 2}]}}"#;
-        assert_eq!(cut(part, "1012", 0), "1012 AB");
+    fn a_described_walk_finds_the_values_after_its_names() {
+        let names = r#"[{"kind": "NAME", "steps": [
+            {"step": "words", "words": ["pin", "zip"], "commonCases": true},
+            {"step": "not", "class": [{"named": "letter"}]}]}]"#;
+        let described = Described::new(names).unwrap();
+        let text = "é👍 PIN: 4821. the zip is 1012 AB, the pin 77";
+        let kinds = described.kinds();
+        let arrays = described.tokens(text);
+        let own: Vec<u32> = (0..arrays.kinds.len() as u32)
+            .filter(|&at| kinds[arrays.kinds[at as usize] as usize] == "NAME")
+            .collect();
+        let walk = r#"{"name": "NAME", "reach": 6, "ties": ["is"], "value": {"secondPart":
+            {"kind": "P", "steps": [{"step": "run", "class": [{"range": ["A", "Z"]}], "min": 2, "max": 2}]}}}"#;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let found = described.named(walk, text, &own).unwrap();
+        let values: Vec<_> = found
+            .chunks(4)
+            .map(|row| {
+                let value = String::from_utf16(&units[row[1] as usize..row[2] as usize]).unwrap();
+                (own.contains(&row[0]), value, row[3])
+            })
+            .collect();
         assert_eq!(
-            cut(r#"{"spaced": true, "keepsMarks": true}"#, "1012", 0),
-            "1012"
+            values,
+            [
+                (true, "4821".to_string(), 1),
+                (true, "1012 AB".to_string(), 1),
+                (true, "77".to_string(), 0)
+            ]
         );
-        // Three numbers a place, and a description is built once.
-        let found = described.extents("{}", text, &[at("X1"), at("4821")], &[0, 0]);
-        assert_eq!(found.unwrap().len(), 6);
-        assert_eq!(described.values.lock().unwrap().len(), 4);
-        assert!(described.extents("{}", text, &[0], &[]).is_err());
-        assert!(described.extents(r#"{"end": ""}"#, text, &[], &[]).is_err());
+        // The text is kept with its tokens from the first walk on, and a
+        // walk is built once.
+        assert!(described
+            .last
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|kept| kept.text == text));
+        described.tokens("PIN 1");
+        assert!(described
+            .last
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|kept| kept.text == "PIN 1"));
+        assert_eq!(described.named(walk, text, &own[..1]).unwrap().len(), 4);
+        assert_eq!(described.walks.lock().unwrap().len(), 1);
+        assert!(described.named(walk, text, &[9999]).is_err());
+        assert!(described.named(walk, text, &[own[1], own[0]]).is_err());
+        assert!(described.named(r#"{"name": "NAME"}"#, text, &[]).is_err());
     }
 
     /// The name of a kind is kept once, and so is a list of them.

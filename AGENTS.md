@@ -57,8 +57,9 @@ bun run dev -- -t "some text"   # the command, from source
 - `docs/catalog.md`: where each form of the catalog is taken from, and what
   could not be found
 - `rust/src/trie.rs`: `Trie`, longest-word lookup for month and currency names
-- `rust/src/value.rs`: `Value`, where a value ends that starts at a place:
-  at white space or at what closes it, read as a lexer's tokens
+- `rust/src/value.rs`: `Named`, the walk from a name's token to the value
+  after it, over what ties the two, with the words that tie given to it;
+  and `Value`, where a value ends: at white space or at what closes it
 - `rust/src/chars.rs`: character class functions over the generated tables
 - `rust/src/unicode_tables.rs`: generated, never edited
 - `rust/src/matchers/currency_data.rs`: currency names and symbols from fastlex
