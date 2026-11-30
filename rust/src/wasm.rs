@@ -59,4 +59,18 @@ impl JsLexer {
             arrays: self.described.tokens(text),
         }
     }
+
+    /// The extents of the values of `text` that start at `starts`, each
+    /// with its flags: three numbers a place, its start, its end and
+    /// where the reading stopped. `value` describes the values as JSON.
+    pub fn extents(
+        &self,
+        value: &str,
+        text: &str,
+        starts: &[u32],
+        flags: &[u8],
+    ) -> Result<Vec<u32>, JsError> {
+        let found = self.described.extents(value, text, starts, flags);
+        found.map_err(|reason| JsError::new(&reason))
+    }
 }

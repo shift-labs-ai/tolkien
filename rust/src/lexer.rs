@@ -356,7 +356,7 @@ impl Lexer {
     }
 
     /// The tokens of `text` from byte offset `start` on.
-    fn tokens_from<'l, 't>(&'l self, text: &'t str, start: usize) -> Tokens<'l, 't> {
+    pub(crate) fn tokens_from<'l, 't>(&'l self, text: &'t str, start: usize) -> Tokens<'l, 't> {
         Tokens {
             lexer: self,
             text,

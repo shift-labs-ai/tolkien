@@ -11,11 +11,12 @@
 //! is how JavaScript indexes a string.
 
 use std::collections::BTreeSet;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
 
 use crate::pattern::{Class, Pattern, Step};
+use crate::value::Value;
 use crate::{catalog, Lexer, Matcher, Trie, OTHER};
 
 /// A matcher: one of the catalog by its kind, or a kind, the steps of
@@ -58,6 +59,39 @@ impl Matcher for Yielding {
         self.matcher.matches(cur)
     }
 }
+
+/// A [`Value`], named as its builders are.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ValueSpec {
+    #[serde(default)]
+    ends: String,
+    #[serde(default)]
+    spaced: bool,
+    second_part: Option<MatcherSpec>,
+    #[serde(default)]
+    keeps_marks: bool,
+}
+
+fn value(spec: ValueSpec) -> Result<Value, String> {
+    let mut value = Value::new().ending_at(&spec.ends);
+    if spec.spaced {
+        value = value.spaced();
+    }
+    if let Some(part) = spec.second_part {
+        value = value.with_second_part(matcher(part)?);
+    }
+    Ok(if spec.keeps_marks {
+        value.keeping_marks()
+    } else {
+        value
+    })
+}
+
+/// In the flags of a place: the character before it may open the value.
+const OPENED: u8 = 1;
+/// In the flags of a place: the value is the whole of a field.
+const FIELD: u8 = 2;
 
 /// [`Pattern::with_count`].
 #[derive(Deserialize)]
@@ -266,6 +300,9 @@ pub(crate) struct Described {
     /// a text would cost more than lexing it. A slot holds an address and
     /// a place, and an empty one the address zero.
     places: Vec<(usize, u16)>,
+    /// The values that were described, each by its description: a caller
+    /// describes the few it has again with every text.
+    values: Mutex<Vec<(String, Arc<Value>)>>,
 }
 
 /// The tokens of a text: for each, the place of its kind in
@@ -313,6 +350,7 @@ impl Described {
             lexer,
             kinds,
             places,
+            values: Mutex::new(Vec::new()),
         })
     }
 
@@ -348,6 +386,69 @@ impl Described {
             );
         }
         arrays
+    }
+
+    /// The value `described` as JSON, built once.
+    fn value(&self, described: &str) -> Result<Arc<Value>, String> {
+        let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, known)) = values.iter().find(|(spec, _)| spec == described) {
+            return Ok(known.clone());
+        }
+        let spec: ValueSpec =
+            serde_json::from_str(described).map_err(|error| format!("not a value: {error}"))?;
+        let built = Arc::new(value(spec)?);
+        values.push((described.to_string(), built.clone()));
+        Ok(built)
+    }
+
+    /// The extents of the values of `text` that start at `starts`, each
+    /// with its `flags` ([`OPENED`], [`FIELD`]): for each its start, its
+    /// end and where the reading stopped ([`Value::extent`]). Every place
+    /// is in UTF-16 code units, and a start is where a token starts.
+    pub(crate) fn extents(
+        &self,
+        described: &str,
+        text: &str,
+        starts: &[u32],
+        flags: &[u8],
+    ) -> Result<Vec<u32>, String> {
+        let value = self.value(described)?;
+        if starts.len() != flags.len() {
+            return Err("a place has a start and its flags".to_string());
+        }
+        // Where each code unit starts in bytes, for a text outside ASCII:
+        // in ASCII a code unit is a byte.
+        let mut bytes_of: Vec<u32> = Vec::new();
+        if !text.is_ascii() {
+            for (at, c) in text.char_indices() {
+                bytes_of.extend(std::iter::repeat_n(at as u32, c.len_utf16()));
+            }
+            bytes_of.push(text.len() as u32);
+        }
+        let to_bytes = |unit: u32| match bytes_of.is_empty() {
+            true => (unit as usize).min(text.len()),
+            false => bytes_of[(unit as usize).min(bytes_of.len() - 1)] as usize,
+        };
+        let to_units = |byte: usize| match bytes_of.is_empty() {
+            true => byte as u32,
+            false => bytes_of.partition_point(|&at| (at as usize) < byte) as u32,
+        };
+        let mut found = Vec::with_capacity(starts.len() * 3);
+        for (&start, &flags) in starts.iter().zip(flags) {
+            let start = to_bytes(start);
+            if !text.is_char_boundary(start) {
+                return Err(format!("no character starts at {start}"));
+            }
+            let extent = value.extent(
+                &self.lexer,
+                text,
+                start,
+                flags & OPENED != 0,
+                flags & FIELD != 0,
+            );
+            found.extend([extent.start, extent.end, extent.stop].map(to_units));
+        }
+        Ok(found)
     }
 
     /// The place of `kind` in the list of kinds.
@@ -619,6 +720,41 @@ mod tests {
             .map(|entry| format!(r#"{{"catalog": {}}}"#, entry["kind"]))
             .collect();
         assert!(Described::new(&format!("[{}]", all.join(","))).is_ok());
+    }
+
+    /// The extents of described values are those of [`Value::extent`], in
+    /// UTF-16 code units.
+    #[test]
+    fn values_are_cut_at_the_places_given() {
+        let described = Described::new("[]").unwrap();
+        let text = "é👍 id: \"X1 Y2\", pin 4821. zip 1012 AB x";
+        let at = |part: &str| {
+            text.encode_utf16().count() as u32
+                - text[text.find(part).unwrap()..].encode_utf16().count() as u32
+        };
+        let cut = |spec: &str, part: &str, flags: u8| {
+            let found = described
+                .extents(spec, text, &[at(part)], &[flags])
+                .unwrap();
+            let units: Vec<u16> = text.encode_utf16().collect();
+            String::from_utf16(&units[found[0] as usize..found[1] as usize]).unwrap()
+        };
+        assert_eq!(cut("{}", "X1", OPENED), "X1 Y2");
+        assert_eq!(cut("{}", "X1", 0), "X1");
+        assert_eq!(cut(r#"{"ends": "."}"#, "4821", 0), "4821");
+        let part = r#"{"secondPart": {"kind": "P", "steps": [
+            {"step": "run", "class": [{"range": ["A", "Z"]}], "min": 2, "max": 2}]}}"#;
+        assert_eq!(cut(part, "1012", 0), "1012 AB");
+        assert_eq!(
+            cut(r#"{"spaced": true, "keepsMarks": true}"#, "1012", 0),
+            "1012"
+        );
+        // Three numbers a place, and a description is built once.
+        let found = described.extents("{}", text, &[at("X1"), at("4821")], &[0, 0]);
+        assert_eq!(found.unwrap().len(), 6);
+        assert_eq!(described.values.lock().unwrap().len(), 4);
+        assert!(described.extents("{}", text, &[0], &[]).is_err());
+        assert!(described.extents(r#"{"end": ""}"#, text, &[], &[]).is_err());
     }
 
     /// The name of a kind is kept once, and so is a list of them.

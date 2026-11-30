@@ -9,8 +9,11 @@ export * from "./describe.js";
 export {
   type Catalog,
   type CatalogEntry,
+  type Extent,
+  type Place,
   type Token,
   Tokens,
+  type ValueForm,
 } from "./lexer.js";
 
 interface NativeBinding {

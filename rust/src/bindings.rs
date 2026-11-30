@@ -5,6 +5,7 @@
 
 use napi::bindgen_prelude::*;
 use napi::{JsObject, JsTypedArray, TypedArrayType};
+
 use napi_derive::napi;
 
 use crate::describe::{catalog_json, Described};
@@ -56,6 +57,25 @@ impl JsLexer {
             typed_array(&env, &arrays.ends, TypedArrayType::Uint32)?,
         )?;
         Ok(tokens)
+    }
+
+    /// The extents of the values of `text` that start at `starts`, each
+    /// with its flags: three numbers a place, its start, its end and
+    /// where the reading stopped. `value` describes the values as JSON.
+    #[napi(ts_return_type = "Uint32Array")]
+    pub fn extents(
+        &self,
+        env: Env,
+        value: String,
+        text: String,
+        starts: Uint32Array,
+        flags: Uint8Array,
+    ) -> Result<JsTypedArray> {
+        let found = self
+            .described
+            .extents(&value, &text, &starts, &flags)
+            .map_err(Error::from_reason)?;
+        typed_array(&env, &found, TypedArrayType::Uint32)
     }
 }
 

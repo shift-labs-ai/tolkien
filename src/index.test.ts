@@ -178,6 +178,26 @@ describe("Lexer", () => {
     expect(kinds("US0378331004")).toEqual(["ALPHA_NUMERIC_SEQUENCE"]);
   });
 
+  test("a value is cut from a place to where it ends", () => {
+    const lexer = new Lexer();
+    const input = 'é👍 {"id": "X1 Y2"}, pin 4821. zip 1012 AB, see';
+    const cut = (form: Parameters<typeof lexer.extents>[1], part: string) => {
+      const start = input.indexOf(part);
+      const quoted = input[start - 1] === '"';
+      const [extent] = lexer.extents(input, form, [{ start, opened: quoted }]);
+      return [input.slice(extent.start, extent.end), input.slice(extent.stop)];
+    };
+    expect(cut({}, "X1")).toEqual(["X1 Y2", '"}, pin 4821. zip 1012 AB, see']);
+    expect(cut({}, "4821")).toEqual(["4821", " zip 1012 AB, see"]);
+    const letters = matcher("PART", [exactly(2, range("A", "Z"))]);
+    expect(cut({ secondPart: letters }, "1012")[0]).toBe("1012 AB");
+    expect(cut({ ends: "," }, "1012")[0]).toBe("1012");
+    expect(lexer.extents(input, {}, [])).toEqual([]);
+    expect(() =>
+      lexer.extents(input, { end: "," } as never, [{ start: 0 }]),
+    ).toThrow("not a value");
+  });
+
   test("a token is read by its index", () => {
     const tokens = new Lexer().tokens("a b");
     expect(tokens.length).toBe(3);

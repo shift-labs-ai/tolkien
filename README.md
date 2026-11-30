@@ -505,6 +505,18 @@ with `for...of` makes an object for each; on a long text,
 read one without making anything, and `tokens.indexesOf("CARD_NUMBER")`
 gives the indexes of the tokens of a kind.
 
+A value that stands after what names it (`password: hunter2`, `"key":
+"9f8a"`) ends the same way whatever it is: at white space, or at what
+closes the quote, bracket or tag it stands right after, without the
+signs that end a sentence. `lexer.extents(text, form, places)` cuts the
+values that start at the places you found, in the engine, by the
+lexer's own tokens. In Rust it is `tolkien::value::Value`.
+
+```ts
+const [value] = lexer.extents(text, { ends: "<?" }, [{ start, opened: true }]);
+text.slice(value.start, value.end);
+```
+
 Through the addon the texts of the [speed table](#speed) lex at 220 to
 510 MB/s, tokens included. A long text is lexed on every core.
 

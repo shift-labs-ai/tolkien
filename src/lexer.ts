@@ -3,7 +3,7 @@
  * addon in Node, WebAssembly in a browser.
  */
 
-import type { Matcher } from "./describe.js";
+import type { Matcher, PatternMatcher } from "./describe.js";
 
 /** A piece of the text and what it is. */
 export interface Token {
@@ -29,6 +29,50 @@ export interface TokenArrays {
 export interface EngineLexer {
   kinds(): string[];
   tokens(text: string): TokenArrays;
+  /** Three numbers a place: the start, the end and the stop of its value. */
+  extents(
+    value: string,
+    text: string,
+    starts: Uint32Array,
+    flags: Uint8Array,
+  ): Uint32Array;
+}
+
+/**
+ * What differs from one kind of value to another in where it ends. A
+ * value runs to the next white space, or to what closes the quote,
+ * bracket or tag it stands right after, without the signs after it that
+ * end a sentence or a number.
+ */
+export interface ValueForm {
+  /** Signs the value ends before, where one is a token: `<`, `?`. */
+  ends?: string;
+  /** True when it goes on over one space between two digits: `123 45 6789`. */
+  spaced?: boolean;
+  /** What a second part is, after one space and a capital or a digit: the `AB` of `1012 AB`. The token after the space is the whole of it. */
+  secondPart?: PatternMatcher;
+  /** True for a value of any signs, as a password is: a sign that opens and is not closed is its first, and where it fills a field it keeps the signs at its end. */
+  keepsMarks?: boolean;
+}
+
+/** A place a value starts at. */
+export interface Place {
+  /** Index of its first character in the text: where a token starts. */
+  start: number;
+  /** True when the character before it may open the value: a quote, a bracket, the `>` of a tag. */
+  opened?: boolean;
+  /** True when the value is the whole of a field: where it also ends its line, a value that keeps its marks keeps those at its end. */
+  field?: boolean;
+}
+
+/** Where a value is in a text. */
+export interface Extent {
+  /** Index of its first character: the place asked about, or one sign before or after it. */
+  start: number;
+  /** Index just past its last character. */
+  end: number;
+  /** Where the reading stopped: the start of the token that ended the value, or the end of the text. */
+  stop: number;
 }
 
 /**
@@ -202,6 +246,31 @@ export function lexerOver(create: (matchers: string) => EngineLexer) {
     /** The tokens of `text`, from start to end. */
     tokens(text: string): Tokens {
       return new Tokens(text, this.kinds, this.#engine.tokens(text));
+    }
+
+    /**
+     * The extents of the values of `text` that start at `places`, each
+     * a value of the form `form`: where it starts, where it ends, and
+     * where the reading stopped. The text is read as this lexer's
+     * tokens, from each place on, in the engine.
+     */
+    extents(text: string, form: ValueForm, places: readonly Place[]): Extent[] {
+      const starts = Uint32Array.from(places, (place) => place.start);
+      const flags = Uint8Array.from(
+        places,
+        (place) => (place.opened ? 1 : 0) | (place.field ? 2 : 0),
+      );
+      const found = this.#engine.extents(
+        JSON.stringify(form),
+        text,
+        starts,
+        flags,
+      );
+      return places.map((_, at) => ({
+        start: found[3 * at],
+        end: found[3 * at + 1],
+        stop: found[3 * at + 2],
+      }));
     }
   };
 }

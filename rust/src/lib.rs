@@ -47,6 +47,7 @@ pub mod matchers;
 pub mod pattern;
 mod shortcuts;
 mod trie;
+pub mod value;
 #[cfg(feature = "wasm")]
 mod wasm;
 // Generated: its layout is the generator's.
