@@ -122,7 +122,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Fifty-three more matchers, for what some texts hold and some users look
+Fifty-four more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -176,7 +176,8 @@ On the command line, `tolkien --catalog` adds them all.
 | `HTTP_COOKIE` | secrets | A cookie as a `Set-Cookie` header gives it: `name=value` and one attribute or more after semicolons, of `Path`, `Domain`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite` and `Partitioned` | `session=ab12cd34; Path=/; HttpOnly; Secure` |
 | `URI_WITH_PASSWORD` | secrets | An address with a user's name, a colon and a password before the `@` of its host: `scheme://user:password@host` and what follows; the name may be empty, and the password is not digits alone | `postgres://reporter:Quiet-Harbor-44@db.example:5432/app` |
 | `ETHEREUM_ADDRESS` | finance | `0x` and forty hex digits | `0xe1dcd20433acf4060193a3df869fc93a5d656d7f` |
-| `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes | `4111111111111111` |
+| `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes, with the check digit the others give | `4111111111111111` |
+| `LIKE_CARD_NUMBER` | finance | What is written as a card number, whatever its check digit: a number somebody made up or mistyped | `4111111111111112` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four, with the check digits its other characters give | `GB29NWBK60161331926819` |
 | `LIKE_IBAN` | finance | What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped | `GB29NWBK60161331926818` |
 | `CH_UID` | finance | `CHE` and nine digits: together, or after a dash in three groups of three joined by full stops | `CHE-123.456.788` |
@@ -220,9 +221,10 @@ What to know:
   table within a group and with the more specific first where two could
   take the same text: an IMEI and an ISBN before a card number, a social
   security number before a telephone number.
-- **They check shape.** A `CARD_NUMBER` has the digits a card network
-  issues; whether its checksum holds is a check of your own on the token.
-  Two check their digits as well: an `IBAN` and an `ISIN`.
+- **They check shape.** Three check their digits as well: a
+  `CARD_NUMBER`, an `IBAN` and an `ISIN`. What is written as a card
+  number or an IBAN and fails is a `LIKE_CARD_NUMBER` or a `LIKE_IBAN`.
+  For the others a checksum is a check of your own on the token.
 - **A few shapes are shared.** `#decade` is a `HEX_COLOR`, `$HOME` a
   `CASHTAG`, `2E18` a `SCIENTIFIC_NUMBER`, and a date without a year such
   as `1/20` a `FRACTION`. Take the kinds you need.
@@ -234,7 +236,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all fifty-three the texts of the [speed table](#speed) lex at 70 to
+  all fifty-four the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page

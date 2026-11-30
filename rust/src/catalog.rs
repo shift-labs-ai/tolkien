@@ -30,10 +30,9 @@
 //! its kind with [`named`]. They are given in an order that matters: where
 //! two could take the same text, the more specific stands first.
 //!
-//! A matcher here checks shape, as the built-in ones do. A card number has
-//! the digits of one; whether its checksum holds is for the caller to say.
-//! Two check their digits as well, [`IBAN`] and [`ISIN`]: each entry says
-//! in its source what it checks and what it leaves.
+//! A matcher here checks shape, as the built-in ones do. Three check
+//! their digits as well, [`CARD_NUMBER`], [`IBAN`] and [`ISIN`]: each
+//! entry says in its source what it checks and what it leaves.
 
 use crate::chars::is_letter_or_digit;
 use crate::matchers::{rest_of_address, MONTH_NAMES};
@@ -217,16 +216,15 @@ fn iban_check(text: &str) -> bool {
     digits.fold(0, |left, digit| (left * 10 + digit) % 97) == 1
 }
 
-/// True when the last digit of an ISIN is the check digit of Luhn's
-/// formula over the digits before it.
-fn isin_check(text: &str) -> bool {
-    let digits: Vec<u32> = check_digits(text).collect();
+/// True when the last of `digits` is the check digit of Luhn's formula
+/// over those before it: every second digit from the last but one is
+/// doubled, and the digits of it all add up to a multiple of ten.
+fn luhn(digits: impl DoubleEndedIterator<Item = u32>) -> bool {
     let doubled = |digit: u32| if digit > 4 { digit * 2 - 9 } else { digit * 2 };
     let sum: u32 = digits
-        .iter()
         .rev()
         .enumerate()
-        .map(|(place, &digit)| {
+        .map(|(place, digit)| {
             if place % 2 == 1 {
                 doubled(digit)
             } else {
@@ -235,6 +233,12 @@ fn isin_check(text: &str) -> bool {
         })
         .sum();
     sum.is_multiple_of(10)
+}
+
+/// True when the last digit of an ISIN is the check digit of Luhn's
+/// formula over the digits before it, each letter read as two digits.
+fn isin_check(text: &str) -> bool {
+    luhn(check_digits(text).collect::<Vec<_>>().into_iter())
 }
 
 /// Four numbers from 0 to 255 joined by full stops.
@@ -459,7 +463,12 @@ impl PhoneNumber {
 /// group has four digits or more; with 12 or more it is the whole number,
 /// and what follows a space is something else, as the code of the card
 /// is: `6011000990139424 870`.
-struct CardNumber;
+struct CardNumber {
+    kind: &'static str,
+    /// True when the last digit has to be the check digit of Luhn's
+    /// formula.
+    checked: bool,
+}
 
 impl CardNumber {
     /// True when `digits` start as the numbers of a card network do and
@@ -504,7 +513,7 @@ impl CardNumber {
 
 impl Matcher for CardNumber {
     fn kind(&self) -> &'static str {
-        CARD_NUMBER
+        self.kind
     }
 
     fn can_start(&self, first: char) -> bool {
@@ -548,7 +557,11 @@ impl Matcher for CardNumber {
             }
             groups += 1;
         }
-        count >= 12 && !cur.peek().is_some_and(is_letter_or_digit) && Self::issued(&digits[..count])
+        let digits = &digits[..count];
+        count >= 12
+            && !cur.peek().is_some_and(is_letter_or_digit)
+            && Self::issued(digits)
+            && (!self.checked || luhn(digits.iter().map(|digit| u32::from(digit - b'0'))))
     }
 }
 
@@ -745,6 +758,8 @@ pub const ISBN: &str = "ISBN";
 pub const IMEI: &str = "IMEI";
 /// Kind of payment card numbers.
 pub const CARD_NUMBER: &str = "CARD_NUMBER";
+/// Kind of what is written as a card number and has another check digit.
+pub const LIKE_CARD_NUMBER: &str = "LIKE_CARD_NUMBER";
 /// Kind of international bank account numbers.
 pub const IBAN: &str = "IBAN";
 /// Kind of what is written as an IBAN and has other check digits.
@@ -1933,8 +1948,8 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: CARD_NUMBER,
         group: Group::Finance,
-        summary: "12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes",
-        source: "ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 12 to 19). A network changes its ranges, and the regional networks are not taken. Twelve digits or more together are the whole number: what follows a space is not a group of it. The Luhn check digit is not computed",
+        summary: "12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes, with the check digit the others give",
+        source: "ISO/IEC 7812 for the 19 digits at the most, and the prefixes and lengths of Wikipedia, Payment card number, read on 27 November 2026: Visa (4; 13, 16 or 19 digits), Mastercard (51 to 55, 2221 to 2720; 16), American Express (34, 37; 15), Diners Club (30, 36, 38, 39; 14 to 19), Discover (6011, 644 to 649, 65; 16 to 19), JCB (3528 to 3589; 16 to 19), UnionPay (62; 16 to 19), Mir (2200 to 2204; 16 to 19) and Maestro (5018, 5020, 5038, 5893, 6304, 6759, 6761 to 6763; 12 to 19). A network changes its ranges, and the regional networks are not taken. Twelve digits or more together are the whole number: what follows a space is not a group of it. The last digit is the check digit of Luhn's formula (ISO/IEC 7812-1, annex B)",
         matches: &[
             ("4111111111111111", "4111111111111111"),
             ("4111 1111 1111 1111.", "4111 1111 1111 1111"),
@@ -1956,8 +1971,32 @@ const ENTRIES: &[Entry] = &[
             "5500 0000 0000 000",
             "411111111111",
             "50209831618",
+            "4111111111111112",
+            "5500 0000 0000 0005",
         ],
-        build: || Box::new(CardNumber),
+        build: || {
+            Box::new(CardNumber {
+                kind: CARD_NUMBER,
+                checked: true,
+            })
+        },
+    },
+    Entry {
+        kind: LIKE_CARD_NUMBER,
+        group: Group::Finance,
+        summary: "What is written as a card number, whatever its check digit: a number somebody made up or mistyped",
+        source: "The form of `CARD_NUMBER`, without the check digit of ISO/IEC 7812-1. Given after `CARD_NUMBER`, it takes what fails that check, so that no shorter number is read out of it",
+        matches: &[
+            ("4111111111111112", "4111111111111112"),
+            ("5500 0000 0000 0005.", "5500 0000 0000 0005"),
+        ],
+        rejects: &["4111 1111 1111", "4111111111111112x", "1234 5678 9012 3456", "411111111111112"],
+        build: || {
+            Box::new(CardNumber {
+                kind: LIKE_CARD_NUMBER,
+                checked: false,
+            })
+        },
     },
     Entry {
         kind: IBAN,
