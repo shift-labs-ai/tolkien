@@ -1999,6 +1999,30 @@ const ENTRIES: &[Entry] = &[
             })
         },
     },
+    // Before `IBAN`: no country's IBAN has seventeen characters, and a
+    // vehicle's number may be written as one is, check digits and all.
+    Entry {
+        kind: VIN,
+        group: Group::Personal,
+        summary: "Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end",
+        source: "49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed. Given before `IBAN`: seventeen such characters may pass its check, and no country's IBAN has seventeen (Wikipedia, International Bank Account Number, IBAN formats by country, read on 30 November 2026)",
+        matches: &[("1FTEW1EP0LFC35936", "1FTEW1EP0LFC35936"), ("1J9RP1A36A1644345.", "1J9RP1A36A1644345"), ("WVWZZZ1JZXW000193 x", "WVWZZZ1JZXW000193"), ("JH12ABCDEFGHJ1235", "JH12ABCDEFGHJ1235"), ("JH12ABCDEFGHJ1234", "JH12ABCDEFGHJ1234")],
+        rejects: &["1FTEW1EP0LFC3593", "1FTEW1EP0LFC359361", "1FTEW1EPOLFC35936", "1FTEW1EPILFC35936", "1FTEW1EPQLFC35936", "1ftew1ep0lfc35936", "1FTEW1EP0LFC3593X", "12345678901234567", "1FTEW1EP0LFC35936-1"],
+        build: || {
+            let letter = || Class::chars("ABCDEFGHJKLMNPRSTUVWXYZ");
+            Box::new(
+                Pattern::new(
+                    VIN,
+                    [
+                        Step::exactly(13, letter() | digit()),
+                        Step::exactly(4, digit()),
+                        end_of_identifier(),
+                    ],
+                )
+                .with_count(letter(), 1, 13),
+            )
+        },
+    },
     Entry {
         kind: IBAN,
         group: Group::Finance,
@@ -2059,34 +2083,10 @@ const ENTRIES: &[Entry] = &[
         },
     },
     Entry {
-        kind: VIN,
-        group: Group::Personal,
-        summary: "Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end",
-        source: "49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed",
-        matches: &[("1FTEW1EP0LFC35936", "1FTEW1EP0LFC35936"), ("1J9RP1A36A1644345.", "1J9RP1A36A1644345"), ("WVWZZZ1JZXW000193 x", "WVWZZZ1JZXW000193"), ("JH12ABCDEFGHJ1235", "JH12ABCDEFGHJ1235")],
-        rejects: &["1FTEW1EP0LFC3593", "1FTEW1EP0LFC359361", "1FTEW1EPOLFC35936", "1FTEW1EPILFC35936", "1FTEW1EPQLFC35936", "1ftew1ep0lfc35936", "1FTEW1EP0LFC3593X", "12345678901234567", "1FTEW1EP0LFC35936-1"],
-        build: || {
-            let letter = || Class::chars("ABCDEFGHJKLMNPRSTUVWXYZ");
-            Box::new(
-                Pattern::new(
-                    VIN,
-                    [
-                        Step::exactly(13, letter() | digit()),
-                        Step::exactly(4, digit()),
-                        end_of_identifier(),
-                    ],
-                )
-                .with_count(letter(), 1, 13),
-            )
-        },
-    },
-    // After `VIN`: seventeen characters may be written as an IBAN is, and
-    // a vehicle's number is the surer of the two.
-    Entry {
         kind: LIKE_IBAN,
         group: Group::Finance,
         summary: "What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped",
-        source: "The form of `IBAN`, without the check of ISO 7064. Given after `IBAN`, it takes what fails that check, so that no shorter number is read out of it, and after `VIN`, which seventeen such characters may be",
+        source: "The form of `IBAN`, without the check of ISO 7064. Given after `IBAN`, it takes what fails that check, so that no shorter number is read out of it",
         matches: &[
             ("GB29NWBK60161331926818", "GB29NWBK60161331926818"),
             ("GB28 NWBK 6016 1331 9268 19.", "GB28 NWBK 6016 1331 9268 19"),
