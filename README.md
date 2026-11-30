@@ -220,9 +220,9 @@ What to know:
   table within a group and with the more specific first where two could
   take the same text: an IMEI and an ISBN before a card number, a social
   security number before a telephone number.
-- **They check shape.** A `CARD_NUMBER` has the digits of a card number,
-  and so has any number of 16 digits; whether its checksum holds is a check
-  of your own on the token.
+- **They check shape.** A `CARD_NUMBER` has the digits a card network
+  issues; whether its checksum holds is a check of your own on the token.
+  Two check their digits as well: an `IBAN` and an `ISIN`.
 - **A few shapes are shared.** `#decade` is a `HEX_COLOR`, `$HOME` a
   `CASHTAG`, `2E18` a `SCIENTIFIC_NUMBER`, and a date without a year such
   as `1/20` a `FRACTION`. Take the kinds you need.
@@ -372,6 +372,7 @@ let lexer = Lexer::with([Box::new(card) as Box<dyn Matcher>, Box::new(mac)]).unw
 | `optional`, `repeat`, `either` | Steps that may be absent, that go round a bounded number of times, or that are a choice |
 | `trim_end` | Step back over a class at the end |
 | `Pattern::with_count` | How many characters of a class the whole token holds |
+| `Pattern::with_check` | A function the text of the whole token has to pass, such as a checksum |
 
 A pattern fails fast by itself. From its steps it works out three things
 that are cheap to test before any step runs: the characters a token can
@@ -392,9 +393,10 @@ for that reason: a card number of any number of groups reads a whole
 column of numbers, fails, and reads it again from the next number.
 
 A pattern is data, which is what lets a matcher be written in another
-language or in a file and still run here. It cannot check a rule over the
-whole token, such as a checksum: lex with the pattern, then check the
-tokens of its kind.
+language or in a file and still run here. A rule over the whole token,
+such as a checksum, is a function and not data: in Rust it is given with
+`Pattern::with_check`, and elsewhere it is a check of the tokens of the
+kind after lexing.
 
 What to know when writing a matcher by hand:
 
@@ -492,7 +494,7 @@ const lexer = new Lexer([
 ]);
 ```
 
-In Rust it is [`Matcher::yields`]. Giving way in a circle is an error
+In Rust it is `Matcher::yields`. Giving way in a circle is an error
 when the lexer is built, as overriding in a circle is.
 
 The tokens of a text are kept as two arrays of numbers. Going through them

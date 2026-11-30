@@ -32,6 +32,8 @@
 //!
 //! A matcher here checks shape, as the built-in ones do. A card number has
 //! the digits of one; whether its checksum holds is for the caller to say.
+//! Two check their digits as well, [`IBAN`] and [`ISIN`]: each entry says
+//! in its source what it checks and what it leaves.
 
 use crate::chars::is_letter_or_digit;
 use crate::matchers::{rest_of_address, MONTH_NAMES};

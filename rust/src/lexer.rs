@@ -598,7 +598,9 @@ fn yields_to(matchers: &[Box<dyn Matcher>]) -> Result<Vec<Vec<u16>>, Error> {
         .iter()
         .map(|matcher| {
             let others = matcher.yields().iter().filter_map(|kind| index_of(kind));
-            others.map(|other| other as u16).collect()
+            others
+                .map(|other| u16::try_from(other).expect("fewer than 65,536 matchers"))
+                .collect()
         })
         .collect();
 

@@ -31,9 +31,9 @@
 //! A pattern says where it can start by itself: [`Matcher::can_start`] is
 //! worked out from its first steps.
 //!
-//! What a pattern cannot say is a rule over the whole token, such as a
-//! checksum. Lex with the pattern, and check the tokens of its kind
-//! afterwards.
+//! A rule over the whole token, such as a checksum, is a function given
+//! with [`Pattern::with_check`]. A pattern described as data has none:
+//! lex with it, and check the tokens of its kind afterwards.
 
 use std::ops::BitOr;
 
@@ -874,6 +874,22 @@ mod tests {
         );
         assert_eq!(unit.match_prefix("mm."), Some("mm"));
         assert_eq!(unit.match_prefix("mmm"), None);
+    }
+
+    #[test]
+    fn a_check_is_asked_of_the_text_of_the_token() {
+        let even = |token: &str| token.len().is_multiple_of(2);
+        let digits = || [Step::run(ascii_digit()), Step::not(ascii_digit())];
+        let checked = Pattern::new("EVEN", digits()).with_check(even);
+        assert_eq!(checked.match_prefix("1234 5"), Some("1234"));
+        assert_eq!(checked.match_prefix("123 45"), None);
+        // The count is asked first, and the check of what passes it.
+        let counted = Pattern::new("EVEN", digits())
+            .with_count(ascii_digit(), 4, 6)
+            .with_check(|token| token.starts_with('1'));
+        assert_eq!(counted.match_prefix("1234"), Some("1234"));
+        assert_eq!(counted.match_prefix("12"), None);
+        assert_eq!(counted.match_prefix("2345"), None);
     }
 
     #[test]

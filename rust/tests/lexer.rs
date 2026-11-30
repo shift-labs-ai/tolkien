@@ -30,6 +30,7 @@ fn assert_covers(lexer: &Lexer, text: &str) {
 struct Probe {
     kind: &'static str,
     overrides: &'static [&'static str],
+    yields: &'static [&'static str],
     eat: fn(&mut Cursor<'_>) -> bool,
 }
 
@@ -40,6 +41,10 @@ impl Matcher for Probe {
 
     fn overrides(&self) -> &'static [&'static str] {
         self.overrides
+    }
+
+    fn yields(&self) -> &'static [&'static str] {
+        self.yields
     }
 
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
@@ -55,6 +60,21 @@ fn probe(
     Box::new(Probe {
         kind,
         overrides,
+        yields: &[],
+        eat,
+    })
+}
+
+/// A probe that gives way to the kinds `yields` names.
+fn yielding(
+    kind: &'static str,
+    yields: &'static [&'static str],
+    eat: fn(&mut Cursor<'_>) -> bool,
+) -> Box<dyn Matcher> {
+    Box::new(Probe {
+        kind,
+        overrides: &[],
+        yields,
         eat,
     })
 }
@@ -739,27 +759,6 @@ fn an_overriding_matcher_wins_wherever_it_was_given() {
     );
 }
 
-/// A matcher that gives way to the kinds it names.
-struct Yielding(
-    &'static str,
-    &'static [&'static str],
-    fn(&mut Cursor<'_>) -> bool,
-);
-
-impl Matcher for Yielding {
-    fn kind(&self) -> &'static str {
-        self.0
-    }
-
-    fn yields(&self) -> &'static [&'static str] {
-        self.1
-    }
-
-    fn matches(&self, cur: &mut Cursor<'_>) -> bool {
-        (self.2)(cur)
-    }
-}
-
 /// Digits and the single spaces between them.
 fn row(cur: &mut Cursor<'_>) -> bool {
     let mut any = false;
@@ -788,7 +787,7 @@ fn a_matcher_gives_way_to_one_that_starts_inside_its_token() {
 
     let lexer = Lexer::new([
         probe("PAIR", &[], pair),
-        Box::new(Yielding("ROW", &["PAIR", "NO_SUCH_KIND"], row)),
+        yielding("ROW", &["PAIR", "NO_SUCH_KIND"], row),
     ])
     .unwrap();
     // Where ROW gives way the next matcher is asked, and there is none.
@@ -807,22 +806,26 @@ fn a_matcher_gives_way_to_one_that_starts_inside_its_token() {
     assert_eq!(kinds_and_texts(&lexer, "22 33 4")[0], ("PAIR", "22 33"));
     // Inside the row a token starts where those of the matchers after it
     // do: with the built-in ones, not in the middle of a number.
-    let lexer = Lexer::with([
-        probe("PAIR", &[], pair),
-        Box::new(Yielding("ROW", &["PAIR"], row)),
-    ])
-    .unwrap();
+    let lexer = Lexer::with([probe("PAIR", &[], pair), yielding("ROW", &["PAIR"], row)]).unwrap();
     assert_eq!(kinds_and_texts(&lexer, "122 33"), [("ROW", "122 33")]);
     assert_eq!(kinds_and_texts(&lexer, "1 22 33")[2], ("PAIR", "22 33"));
+    // Cut into any number of pieces, the text gives the same tokens:
+    // giving way reads only what follows the start of a token.
+    let text = "7 11 22 33 4, 122 33 and 5 22 33 22 33 1 2 3";
+    assert_covers(&lexer, text);
+    let whole: Vec<Token<'_>> = lexer.tokens(text).collect();
+    for threads in 0..=text.len() + 1 {
+        assert_eq!(lexer.tokens_parallel_on(text, threads), whole, "{threads}");
+    }
 }
 
 #[test]
 fn giving_way_in_a_circle_is_an_error() {
     let error = Lexer::new([
-        Box::new(Yielding("A", &["B"], row)) as Box<dyn Matcher>,
-        Box::new(Yielding("B", &["C"], row)),
-        Box::new(Yielding("C", &["A"], row)),
-        Box::new(Yielding("D", &["A"], row)),
+        yielding("A", &["B"], row),
+        yielding("B", &["C"], row),
+        yielding("C", &["A"], row),
+        yielding("D", &["A"], row),
     ])
     .unwrap_err();
     assert_eq!(error, Error::YieldCycle(vec!["A", "B", "C"]));

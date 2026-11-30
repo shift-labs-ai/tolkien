@@ -192,6 +192,22 @@ fn kept(kind: String) -> &'static str {
     }
 }
 
+/// The list `kinds` for as long as the program runs, as what a matcher
+/// gives way to has to be. A list is kept once, however many lexers are
+/// built with it.
+fn kept_list(kinds: Vec<&'static str>) -> &'static [&'static str] {
+    static KEPT: Mutex<BTreeSet<&'static [&'static str]>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    match kept.get(kinds.as_slice()) {
+        Some(known) => known,
+        None => {
+            let kinds: &'static [&'static str] = Box::leak(kinds.into_boxed_slice());
+            kept.insert(kinds);
+            kinds
+        }
+    }
+}
+
 fn matcher(mut spec: MatcherSpec) -> Result<Box<dyn Matcher>, String> {
     let yields = spec.yields.take();
     let matcher: Box<dyn Matcher> = match spec {
@@ -218,13 +234,10 @@ fn matcher(mut spec: MatcherSpec) -> Result<Box<dyn Matcher>, String> {
         _ => return Err("a matcher is `catalog`, or `kind` and `steps`".to_string()),
     };
     Ok(match yields {
-        Some(kinds) if !kinds.is_empty() => {
-            let kinds: Vec<&'static str> = kinds.into_iter().map(kept).collect();
-            Box::new(Yielding {
-                matcher,
-                yields: Box::leak(kinds.into_boxed_slice()),
-            })
-        }
+        Some(kinds) if !kinds.is_empty() => Box::new(Yielding {
+            matcher,
+            yields: kept_list(kinds.into_iter().map(kept).collect()),
+        }),
         _ => matcher,
     })
 }
@@ -608,11 +621,59 @@ mod tests {
         assert!(Described::new(&format!("[{}]", all.join(","))).is_ok());
     }
 
-    /// The name of a kind is kept once.
+    /// The name of a kind is kept once, and so is a list of them.
     #[test]
     fn a_kind_is_kept_once() {
         let first = kept("KEPT_ONCE".to_string());
         assert!(std::ptr::eq(first, kept("KEPT_ONCE".to_string())));
+        let list = kept_list(vec![first, "IPV4"]);
+        assert!(std::ptr::eq(list, kept_list(vec![first, "IPV4"])));
+        assert!(!std::ptr::eq(list, kept_list(vec!["IPV4", first])));
+    }
+
+    /// A described matcher gives way to the kinds it names, of the
+    /// catalog, of its own and of the built-in ones.
+    #[test]
+    fn a_described_matcher_gives_way() {
+        let row = |yields: &str| {
+            format!(
+                r#"{{"kind": "ROW", "yields": {yields}, "steps": [
+                    {{"step": "run", "class": [{{"range": ["0", "9"]}}], "min": 1}},
+                    {{"step": "repeat", "max": 7, "steps": [
+                        {{"step": "text", "text": " "}},
+                        {{"step": "run", "class": [{{"chars": ".0123456789"}}], "min": 1}}
+                    ]}}
+                ]}}"#
+            )
+        };
+        let kinds = |matchers: String, text: &str| -> Vec<String> {
+            let described = Described::new(&matchers).unwrap();
+            spans(&described, text)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect()
+        };
+        let text = "7 8.8.8.8 9";
+        let plain = format!(r#"[{{"catalog": "IPV4"}}, {}]"#, row("[]"));
+        assert_eq!(kinds(plain, text), ["ROW"]);
+        let giving = format!(
+            r#"[{{"catalog": "IPV4"}}, {}]"#,
+            row(r#"["IPV4", "NO_SUCH"]"#)
+        );
+        assert_eq!(
+            kinds(giving, text),
+            ["LIKE_NUMBER", "WHITE_SPACE", "IPV4", "WHITE_SPACE", "ROW"]
+        );
+        // A matcher of the catalog gives way as well.
+        let both = format!(
+            r#"[{}, {{"catalog": "IPV4", "yields": ["ROW"]}}]"#,
+            row(r#"["IPV4"]"#)
+        );
+        let error = Described::new(&both).err().expect("a circle");
+        assert!(
+            error.contains("give way to each other in a circle"),
+            "{error}"
+        );
     }
 
     #[test]

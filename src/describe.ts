@@ -52,10 +52,10 @@ export type Matcher = PatternMatcher | CatalogMatcher;
 /**
  * `matcher`, giving way to the matchers of `kinds`: its token is none
  * where one of them finds a token that starts inside it, at its first
- * character or where a token of the matchers after it starts. A phone number
- * that gives way to a card number is none where a card number starts two
- * digits into it, and the lexer asks the next matcher there. A kind the
- * lexer has no matcher for is passed over.
+ * character or where a token of the matchers after it starts. A phone
+ * number that gives way to a card number is none where a card number
+ * starts two digits into it, and the lexer asks the next matcher there.
+ * A kind the lexer has no matcher for is passed over.
  */
 export const yielding = <M extends Matcher>(
   matcher: M,
