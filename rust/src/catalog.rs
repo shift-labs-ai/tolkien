@@ -350,7 +350,8 @@ impl Matcher for Ipv6 {
     }
 }
 
-/// A telephone number, in one of three forms, with 7 to 15 digits.
+/// A telephone number, in one of three forms, with 7 to 15 digits, and
+/// 9 at the least in the third.
 ///
 /// International, after a `+`: `+1 (555) 010-9999`, `+44 20 7946 0958`.
 /// With an area code in brackets: `(541) 893-1940`. Or digits alone in
@@ -523,8 +524,8 @@ impl Matcher for CardNumber {
     fn matches(&self, cur: &mut Cursor<'_>) -> bool {
         let mut digits = [0u8; 19];
         let mut count = 0;
-        // Reads a run of digits into `digits`: false when there are more
-        // than a card number has.
+        // Reads a run of digits into `digits` and gives their number: none
+        // when there are more than a card number has.
         let mut run = |cur: &mut Cursor<'_>| {
             let mut read = 0;
             while let Some(digit) = cur.peek().filter(char::is_ascii_digit) {
@@ -2012,18 +2013,6 @@ const ENTRIES: &[Entry] = &[
         build: || Box::new(iban_form(IBAN).with_check(iban_check)),
     },
     Entry {
-        kind: LIKE_IBAN,
-        group: Group::Finance,
-        summary: "What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped",
-        source: "The form of `IBAN`, without the check of ISO 7064. Given after `IBAN`, it takes what fails that check, so that no shorter number is read out of it",
-        matches: &[
-            ("GB29NWBK60161331926818", "GB29NWBK60161331926818"),
-            ("GB28 NWBK 6016 1331 9268 19.", "GB28 NWBK 6016 1331 9268 19"),
-        ],
-        rejects: &["GB29NWBK6016", "gb29nwbk60161331926818", "G129NWBK60161331926818", "GB29 NWBK 6016"],
-        build: || Box::new(iban_form(LIKE_IBAN)),
-    },
-    Entry {
         kind: CH_UID,
         group: Group::Finance,
         summary: "`CHE` and nine digits: together, or after a dash in three groups of three joined by full stops",
@@ -2074,7 +2063,7 @@ const ENTRIES: &[Entry] = &[
         group: Group::Personal,
         summary: "Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end",
         source: "49 CFR 565.13 and 565.15, which follow ISO 3779: seventeen characters, capitals, of the letters without `I`, `O` and `Q` and the digits, the last four numeric for every vehicle. Seventeen digits alone are any number and are not taken. The check digit at the ninth place is asked of vehicles for the United States only, and is not computed",
-        matches: &[("1FTEW1EP0LFC35936", "1FTEW1EP0LFC35936"), ("1J9RP1A36A1644345.", "1J9RP1A36A1644345"), ("WVWZZZ1JZXW000193 x", "WVWZZZ1JZXW000193")],
+        matches: &[("1FTEW1EP0LFC35936", "1FTEW1EP0LFC35936"), ("1J9RP1A36A1644345.", "1J9RP1A36A1644345"), ("WVWZZZ1JZXW000193 x", "WVWZZZ1JZXW000193"), ("JH12ABCDEFGHJ1235", "JH12ABCDEFGHJ1235")],
         rejects: &["1FTEW1EP0LFC3593", "1FTEW1EP0LFC359361", "1FTEW1EPOLFC35936", "1FTEW1EPILFC35936", "1FTEW1EPQLFC35936", "1ftew1ep0lfc35936", "1FTEW1EP0LFC3593X", "12345678901234567", "1FTEW1EP0LFC35936-1"],
         build: || {
             let letter = || Class::chars("ABCDEFGHJKLMNPRSTUVWXYZ");
@@ -2090,6 +2079,20 @@ const ENTRIES: &[Entry] = &[
                 .with_count(letter(), 1, 13),
             )
         },
+    },
+    // After `VIN`: seventeen characters may be written as an IBAN is, and
+    // a vehicle's number is the surer of the two.
+    Entry {
+        kind: LIKE_IBAN,
+        group: Group::Finance,
+        summary: "What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped",
+        source: "The form of `IBAN`, without the check of ISO 7064. Given after `IBAN`, it takes what fails that check, so that no shorter number is read out of it, and after `VIN`, which seventeen such characters may be",
+        matches: &[
+            ("GB29NWBK60161331926818", "GB29NWBK60161331926818"),
+            ("GB28 NWBK 6016 1331 9268 19.", "GB28 NWBK 6016 1331 9268 19"),
+        ],
+        rejects: &["GB29NWBK6016", "gb29nwbk60161331926818", "G129NWBK60161331926818", "GB29 NWBK 6016"],
+        build: || Box::new(iban_form(LIKE_IBAN)),
     },
     Entry {
         kind: BITCOIN_ADDRESS,
@@ -2244,7 +2247,7 @@ const ENTRIES: &[Entry] = &[
     Entry {
         kind: PHONE_NUMBER,
         group: Group::Personal,
-        summary: "7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none",
+        summary: "7 to 15 digits after a `+` or after an area code in brackets, or 9 to 15 in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none",
         source: "ITU-T E.164 for the 15 digits at the most, and E.123, section 2.7, for an extension: the word for it or its short form after the number, and then its digits. The grouping is usage, not a standard, and so is `x`",
         matches: &[
             ("+1 (555) 010-9999", "+1 (555) 010-9999"),

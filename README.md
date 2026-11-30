@@ -179,9 +179,9 @@ On the command line, `tolkien --catalog` adds them all.
 | `CARD_NUMBER` | finance | 12 to 19 digits that start as the numbers of a card network do and are as many as it issues, written together or in up to five groups joined by single spaces or dashes, with the check digit the others give | `4111111111111111` |
 | `LIKE_CARD_NUMBER` | finance | What is written as a card number, whatever its check digit: a number somebody made up or mistyped | `4111111111111112` |
 | `IBAN` | finance | Two capital letters, two digits, and 11 to 30 capital letters and digits, together or in groups of up to four, with the check digits its other characters give | `GB29NWBK60161331926819` |
-| `LIKE_IBAN` | finance | What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped | `GB29NWBK60161331926818` |
 | `CH_UID` | finance | `CHE` and nine digits: together, or after a dash in three groups of three joined by full stops | `CHE-123.456.788` |
 | `ISIN` | finance | Two capitals, nine capitals and digits with a digit among them, and the check digit they give | `US0378331005` |
+| `LIKE_IBAN` | finance | What is written as an IBAN, whatever its check digits: a number somebody made up or mistyped | `GB29NWBK60161331926818` |
 | `BITCOIN_ADDRESS` | finance | `1` or `3` and 25 to 34 base58 characters, or `bc1` and 11 to 71 characters of the bech32 alphabet, in one case | `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` |
 | `CASHTAG` | finance | `$` and one to six capital letters, then a full stop or an underscore and one or two more, or not | `$AAPL` |
 | `IMEI` | personal | Digits in groups of 2, 6, 6 and 1 joined by dashes, or with a last group of 2 for the number with a software version | `39-650908-828872-7` |
@@ -197,7 +197,7 @@ On the command line, `tolkien --catalog` adds them all.
 | `VIN` | personal | Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end | `1FTEW1EP0LFC35936` |
 | `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, with four or more decimals each, or each with the letter of its hemisphere after it | `[39.6601,-36.8189]` |
 | `RU_MOBILE_NUMBER` | personal | `8`, a code of three digits that starts with `9`, in round brackets or not, and seven digits in groups of three, two and two, with single spaces or dashes between the parts or none | `8 916 777 55 44` |
-| `PHONE_NUMBER` | personal | 7 to 15 digits after a `+`, after an area code in brackets, or in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none | `+1 (555) 010-9999` |
+| `PHONE_NUMBER` | personal | 7 to 15 digits after a `+` or after an area code in brackets, or 9 to 15 in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none | `+1 (555) 010-9999` |
 | `UUID` | technical | Hex digits in groups of 8, 4, 4, 4 and 12 joined by dashes | `123e4567-e89b-12d3-a456-426614174000` |
 | `HASH` | technical | 32, 40, 56, 64, 96 or 128 hex digits: an MD5, SHA-1 or SHA-2 digest | `d41d8cd98f00b204e9800998ecf8427e` |
 | `HEX_NUMBER` | technical | `0x` and hex digits | `0xFF` |
@@ -265,9 +265,13 @@ cargo build --release && python3 ../tools/evaluate.py             # labelled spa
   one character, and the time is in proportion to the length. It checks four
   lexers: the default one, the default one with the whole catalog, and
   that one with its looser forms giving way to surer ones, on every
-  text; and the default one with one group of it on every mutated text. The start of every example of the catalog is also repeated into a
-  long run and timed, which is where a matcher that reads without a bound
-  shows. A failing text is cut down and printed.
+  text; and the default one with one group of it on every mutated text.
+  The start of every example of the catalog is also repeated into a long
+  run and timed, which is where a matcher that reads without a bound
+  shows. With the words of a text taken for names, two walks from a name
+  to its value are checked too: every value lies in the text, after its
+  name, and is found in linear time. A failing text is cut down and
+  printed.
 - **`tools/evaluate.py`** compares the tokens with the spans people labelled
   in two datasets: is an email address, a date or a card number one token,
   and of the expected kind? `docs/benchmarks.md` holds the results.

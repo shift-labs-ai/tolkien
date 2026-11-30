@@ -75,8 +75,9 @@ bun run dev -- -t "some text"   # the command, from source
   as patterns, added with `Lexer::with` and compared with asking every
   matcher and with each other
 - `rust/tests/cli.rs`: tests of the command
-- `rust/src/describe.rs`: a lexer from matchers described as JSON, and its
-  tokens as arrays; shared by the two bindings
+- `rust/src/describe.rs`: a lexer from matchers described as JSON, its
+  tokens as arrays, and the values a described walk finds after their
+  names; shared by the two bindings
 - `rust/src/bindings.rs`, `rust/src/wasm.rs`: the Node addon (napi-rs) and
   the browser API (wasm-bindgen) over `describe.rs`
 - `src/describe.ts`: the builders a JavaScript user describes a matcher
@@ -95,9 +96,10 @@ bun run dev -- -t "some text"   # the command, from source
 - `tools/verify.sh`: every check, for CI and for a person
 - `rust/examples/fuzz.rs`: the fuzzer, over the default lexer, the whole
   catalog, the catalog with its looser forms giving way, and each group
-  of it, and over two walks from a name to its value; its `shape` function states every built-in
-  kind's rules a second time, independently of the matchers, and its long
-  runs are built from the examples of the catalog
+  of it, and over two walks from a name to its value; its `shape`
+  function states every built-in kind's rules a second time,
+  independently of the matchers, and its long runs are built from the
+  examples of the catalog
 - `tools/corpora.py`, `tools/evaluate.py`: fetch the benchmark corpora and
   score the tokens against their labels; `docs/benchmarks.md` has the results
 - `tools/downloads.py`: downloading and hash pinning, for the two scripts
@@ -134,6 +136,8 @@ bun run dev -- -t "some text"   # the command, from source
   JavaScript for every token would cost far more than the token. Matchers
   come over once as JSON and become `Pattern`s (`describe.rs`), and tokens
   go back as two arrays, kinds and ends, with ends in UTF-16 code units.
+  A walk comes over the same way, and its values go back as one array of
+  four numbers each.
   What both bindings need is in `describe.rs`, behind the `describe`
   feature, which links anywhere and so has tests; `bindings.rs` and
   `wasm.rs` only hand it to napi and to wasm-bindgen.

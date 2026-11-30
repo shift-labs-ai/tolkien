@@ -181,7 +181,7 @@ addresses and numbers that were several.
 | `IPV4` | 2,720 | 99.6% | 99.7% | |
 | `IPV6` | 2,401 | 0% | 99.6% | |
 | `MAC` | 1,114 | 0% | 99.8% | |
-| `CREDITCARDNUMBER` | 2,574 | 99.4% | 99.3% | glued to other text in the source |
+| `CREDITCARDNUMBER` | 2,574 | 99.4% | 3.0% | the numbers are made up: 71.2% start as no card network's do, and of the others one in ten has the right check digit. 25.4% are a `LIKE_CARD_NUMBER` |
 | `IBAN` | 1,973 | 99.9% | 99.9% | |
 | `PHONEIMEI` | 1,875 | 99.6% | 99.7% | |
 | `NEARBYGPSCOORDINATE` | 1,651 | 0% | 99.9% | |
@@ -189,6 +189,13 @@ addresses and numbers that were several.
 | `PHONENUMBER` | 2,425 | 37.9% | 91.3% | a space between groups with no leading zero or `+` |
 | `BITCOINADDRESS` | 2,403 | 99.5% | 66.0% | the dataset's addresses are up to 36 characters; a real one has at most 35 |
 | `SSN` | 2,045 | 75.7% | 43.3% | half are not of the United States form (`756.4511.8112`, eleven digits together), and a tenth start with 9, 666 or 000, which are never assigned |
+
+The row of card numbers was measured on 30 November 2026. While a
+`CARD_NUMBER` was any 13 to 19 digits it stood at 99.3%; the prefixes of
+the networks and the check digit are what a card number has, and what
+this dataset's numbers do not. Its IBANs do: 1,971 of 1,973 pass mod 97.
+Its 849 vehicle numbers are each a `VIN`; 35 of them were a `LIKE_IBAN`
+while that form stood before `VIN` in the catalog.
 
 The labels a built-in matcher covers are unchanged with the catalog:
 `DATE` 67.8%, `TIME` 66.0%, `EMAIL` and `URL` 99.8%.
@@ -253,6 +260,19 @@ telephone number with no bound: the run that shows it, `01 01 01`, is one
 a random mutation seldom builds. The fuzzer now builds such runs itself,
 from the first characters of every example of the catalog, and reports
 that one every time.
+
+A fourth lexer has the catalog with its looser forms giving way to surer
+ones, and the reference it is compared with gives way too. A lexer that
+gave way only at the first character of a token was planted, and
+reported.
+
+The fuzzer also walks: with the words of a text taken for names, two
+walks from a name to its value have to give values that lie in the text,
+each after its name, in linear time. A cut that stepped back one byte
+over a quote of three was planted. Documents and their mutations did not
+show it in eight seconds: they seldom put a quote or a tie after a word.
+The fuzzer now builds texts of what a walk reads, and reports that
+fault at once, cut down to `"s ’"`.
 
 It did not find the defects above, and could not have: every one of them
 was a rule doing what it said. They came from comparing the tokens with
