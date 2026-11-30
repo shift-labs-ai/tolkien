@@ -39,6 +39,23 @@ describe.skipIf(!built)("wasm package", () => {
     }
   });
 
+  test("finds the values the native addon finds after their names", async () => {
+    const wasm = await load();
+    const name = wasm.matcher("NAME", [wasm.text("pin")]);
+    const walk = { name: "NAME", reach: 6, ties: ["is"] };
+    const input = 'é👍 the pin is 4821, pin: "X1 Y2" and the pin 77';
+    const native = new Lexer([name]);
+    const browser = new wasm.Lexer([name]);
+    const own = native.tokens(input).indexesOf("NAME");
+    const found = browser.named(input, walk, own);
+    expect(found).toEqual(native.named(input, walk, own));
+    expect(found.map((value) => input.slice(value.start, value.end))).toEqual([
+      "4821",
+      "X1 Y2",
+      "77",
+    ]);
+  });
+
   test("exports the matcher builders and refuses a wrong matcher", async () => {
     const wasm = await load();
     const { matcher, text } = wasm;

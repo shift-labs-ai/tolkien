@@ -187,6 +187,9 @@ impl Value {
     /// that character closes what named the value. `field` says that the
     /// value is the whole of a field: where it also ends its line, a
     /// value that keeps its marks keeps those at its end.
+    ///
+    /// # Panics
+    /// If `start` is not on a character boundary of `text`.
     pub fn extent(
         &self,
         lexer: &Lexer,
@@ -357,6 +360,9 @@ impl Cut for [Token<'_>] {
 const TIES: &str = ":=>";
 /// The longest value of an attribute of a tag, in UTF-16 code units.
 const ATTRIBUTE_REACH: usize = 80;
+/// The most attributes of a tag that is passed over. The bound keeps a
+/// walk linear: every name inside a tag reads the rest of the tag.
+const ATTRIBUTES: usize = 32;
 /// A name starts its line when at most this many code units, none of
 /// them a letter, stand before it there: a bullet, a number, emphasis.
 const LINE_START: usize = 12;
@@ -402,12 +408,16 @@ fn tag_name_end(text: &str, at: usize) -> usize {
 
 /// Where the opening tag ends that `at` is inside of, after its name:
 /// attributes, each a name, `=` and a value in quotes, and then `>`.
-/// `least` is how many attributes there have to be.
+/// `least` is how many attributes there have to be, and [`ATTRIBUTES`]
+/// how many there may be.
 fn tag_end(text: &str, mut at: usize, least: usize) -> Option<usize> {
     let mut attributes = 0;
     loop {
         if char_at(text, at) == Some('>') {
             return (attributes >= least).then_some(at + 1);
+        }
+        if attributes == ATTRIBUTES {
+            return None;
         }
         if char_at(text, at) != Some(' ') {
             return None;
@@ -625,10 +635,15 @@ impl Named {
     /// The values after the names `own`, which are indexes into `tokens`,
     /// the tokens of `text`, in their order. A name inside the value
     /// before it names nothing.
+    ///
+    /// # Panics
+    /// If `own` holds an index that is no token's, or `tokens` are not
+    /// those of `text`.
     pub fn values(&self, text: &str, tokens: &[Token<'_>], own: &[usize]) -> Vec<NamedValue> {
         self.values_of(text, tokens, own)
     }
 
+    /// As [`Named::values`], over tokens kept in any form.
     pub(crate) fn values_of<C: Cut + ?Sized>(
         &self,
         text: &str,
@@ -1008,8 +1023,8 @@ mod tests {
             found(&named, "The PIN for this card was **970**"),
             ["PIN=970"]
         );
-        // Six words between, and the end of a sentence between: the
-        // word after the name is all that follows it.
+        // Six words between, and the end of a sentence between: no
+        // verb ties, and the word after the name is no value here.
         assert_eq!(
             found(&named, "The PIN for all of these old blue cards is 9700"),
             [] as [&str; 0]
@@ -1039,6 +1054,11 @@ mod tests {
             "{values:?}"
         );
         assert_eq!(found(&named, "<th>pin</th>4821"), [] as [&str; 0]);
+        // A tag of more attributes than a walk passes over.
+        let long = format!("<pin{}>4821</pin>", " a=\"b\"".repeat(ATTRIBUTES + 1));
+        assert_eq!(found(&named, &long), [] as [&str; 0]);
+        let short = format!("<pin{}>4821</pin>", " a=\"b\"".repeat(ATTRIBUTES));
+        assert_eq!(found(&named, &short), ["pin=4821"]);
         assert_eq!(found(&named, "<b>pin</b> type 4821x and"), [] as [&str; 0]);
     }
 

@@ -36,18 +36,27 @@
 //! - `left-context`: lexing from the start of a token gives that token
 //!   again, whatever came before it but the one character before it.
 //! - `time`: lexing takes time in proportion to the length of the text.
+//! - `walk`: with its words taken for names, the values a [`Named`]
+//!   finds after them lie in the text, each after its name and in the
+//!   order of the names, and finding them takes time in proportion to
+//!   the length of the text. Checked with the default lexer, for a value
+//!   of a number and for one that keeps its marks, on every text and on
+//!   texts made of what a walk reads: ties, quotes, markup.
 //!
 //! A text that breaks a check is cut down to a small one that still breaks it
 //! and printed as a Rust string literal. The exit status is 1 when any check
 //! failed. Run it in a release build: the `time` budget assumes one.
 
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use tolkien::catalog::{self, Group};
 use tolkien::chars::*;
 use tolkien::matchers::*;
+use tolkien::pattern::{Class, Pattern, Step};
+use tolkien::value::{Named, Value};
 use tolkien::{Lexer, Matcher, Token, OTHER};
 
 #[path = "../tests/support/reference.rs"]
@@ -130,6 +139,119 @@ fn catalog_giving_way() -> Vec<Box<dyn Matcher>> {
         .collect()
 }
 
+/// Two walks from a word to the value after it: to a number, and to a
+/// value that keeps its marks. Between them they use every part of a
+/// walk and of a value.
+fn walks() -> [Named; 2] {
+    let words = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| word.to_string())
+            .collect::<Vec<_>>()
+    };
+    let walk = |value: Value| {
+        Named::new(WORD, value, 6)
+            .tied_by(words(&["is", "of", "as"]))
+            .tied_by_verbs(words(&["is", "was"]), 5)
+            .with_number_words(words(&["number", "no"]))
+            .with_pairs([("such".to_string(), "as".to_string())])
+    };
+    let part = Pattern::new("PART", [Step::between(1, 4, Class::range('A', 'Z'))]);
+    let number = Value::new()
+        .ending_at("<\\?")
+        .spaced()
+        .with_second_part(Box::new(part));
+    let code = Class::range('A', 'Z') | Class::digit();
+    [
+        walk(number),
+        walk(Value::new().keeping_marks())
+            .starting_with(code)
+            .in_prose(),
+    ]
+}
+
+/// The `walk` check of `text`, whose tokens are `tokens`: with every
+/// word a name, and with every second one.
+fn walk_check(walks: &[Named], text: &str, tokens: &[Token<'_>]) -> Option<Finding> {
+    let words: Vec<usize> = (0..tokens.len())
+        .filter(|&at| tokens[at].kind == WORD)
+        .collect();
+    let broken = |detail: String| {
+        Some(Finding {
+            check: "walk",
+            kind: WORD,
+            detail,
+        })
+    };
+    for (walk, step) in walks.iter().flat_map(|walk| [(walk, 1), (walk, 2)]) {
+        let own: Vec<usize> = words.iter().copied().step_by(step).collect();
+        let started = Instant::now();
+        let walked = std::panic::catch_unwind(AssertUnwindSafe(|| walk.values(text, tokens, &own)));
+        let elapsed = started.elapsed();
+        let Ok(values) = walked else {
+            return broken("the walk panicked".to_string());
+        };
+        let mut after = 0;
+        for value in &values {
+            let name = tokens.get(value.name).filter(|_| own.contains(&value.name));
+            let Some(name) = name else {
+                return broken(format!("a value of token {}, which is no name", value.name));
+            };
+            let inside = value.start <= value.end
+                && text.is_char_boundary(value.start)
+                && text.is_char_boundary(value.end);
+            if !inside || value.start < name.end || name.start < after {
+                return broken(format!(
+                    "{}..{} after {:?} at {}",
+                    value.start, value.end, name.text, name.start
+                ));
+            }
+            after = name.end;
+        }
+        // A walk reads a few tokens for a name and a value once: it is
+        // held to the budget of lexing the text.
+        let budget = Duration::from_millis(20) + Duration::from_nanos(2_000) * text.len() as u32;
+        if elapsed > budget {
+            let started = Instant::now();
+            walk.values(text, tokens, &own);
+            if started.elapsed() > budget {
+                return broken(format!(
+                    "{} bytes, {} names, {elapsed:?}",
+                    text.len(),
+                    own.len()
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// What a walk reads between a name and its value and at the ends of a
+/// value: ties, quotes, brackets, markup, emphasis, and values.
+#[rustfmt::skip]
+const WALK_PIECES: &[&str] = &[
+    ": ", ":", "=", " = ", "\"", "'", "`", "’", "”", "“", "‘", "«", "»", "(", ")", "[", "]",
+    "{", "}", "<", ">", "</b>", "<td>", "</td>", "<br>", " a=\"b\"", " é='ü'>", " is ", " of ",
+    " such as ", " was ", " number ", ", ", ",", "|", " | ", "*", "**", "#", "'s", ".", ";", "!",
+    "?", "\\n", "\\", "\n", " ", " ", " ", "-", "12", "4821", "A1", "X9", "é", "٣", "👍",
+    "pin", "PIN", "word", "Word",
+];
+
+/// A text made of [`WALK_PIECES`] and of pieces of `doc`: what a walk
+/// reads, closer together than a document or its mutation has it.
+fn walk_text(doc: &str, rng: &mut Rng) -> String {
+    let mut text = String::new();
+    for _ in 0..8 + rng.below(40) {
+        if rng.below(5) == 0 {
+            let (start, end) = range(doc, rng, 12);
+            text.push_str(&doc[start..end]);
+        } else {
+            text.push_str(rng.pick(WALK_PIECES));
+        }
+    }
+    text
+}
+
 /// A lexer, and the matchers it has to agree with.
 struct Checker {
     /// What the lexer is, for a report.
@@ -137,6 +259,8 @@ struct Checker {
     lexer: Lexer,
     /// The lexer's matchers in the order they are tried.
     matchers: Vec<Box<dyn Matcher>>,
+    /// The walks of the `walk` check, for the one lexer it is made with.
+    walks: Vec<Named>,
 }
 
 impl Checker {
@@ -149,7 +273,14 @@ impl Checker {
             name,
             lexer: Lexer::with(added()).expect("the matchers form a lexer"),
             matchers,
+            walks: Vec::new(),
         }
+    }
+
+    /// The same, with the `walk` check.
+    fn with_walks(mut self) -> Self {
+        self.walks = walks().into();
+        self
     }
 
     /// True when a matcher of the catalog produces `kind`.
@@ -300,6 +431,9 @@ impl Checker {
             }
         }
 
+        if let Some(finding) = walk_check(&self.walks, text, &tokens) {
+            return Some(finding);
+        }
         self.too_slow(text, elapsed)
     }
 
@@ -1030,7 +1164,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    let default = Checker::new("the default lexer", Vec::new);
+    let default = Checker::new("the default lexer", Vec::new).with_walks();
     let whole_catalog = Checker::new("the whole catalog", catalog::all);
     let giving_way = Checker::new("the catalog, giving way", catalog_giving_way);
     let groups = [
@@ -1075,6 +1209,10 @@ fn main() -> ExitCode {
                 report.record(checker, &text, finding);
             }
         }
+        let tokens: Vec<Token<'_>> = default.lexer.tokens(&text).collect();
+        if let Some(finding) = walk_check(&default.walks, &text, &tokens) {
+            report.record(&default, &text, finding);
+        }
     }
     println!(
         "long runs: {} checked, {:.1} s",
@@ -1095,6 +1233,7 @@ fn main() -> ExitCode {
             report.check(&giving_way, &text, &mut rng);
             let group = &groups[rng.below(groups.len())];
             report.check(group, &text, &mut rng);
+            report.check(&default, &walk_text(doc, &mut rng), &mut rng);
         }
     }
     println!("mutations: {mutations} checked, {seconds} s, seed {seed}");

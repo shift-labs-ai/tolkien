@@ -95,7 +95,7 @@ bun run dev -- -t "some text"   # the command, from source
 - `tools/verify.sh`: every check, for CI and for a person
 - `rust/examples/fuzz.rs`: the fuzzer, over the default lexer, the whole
   catalog, the catalog with its looser forms giving way, and each group
-  of it; its `shape` function states every built-in
+  of it, and over two walks from a name to its value; its `shape` function states every built-in
   kind's rules a second time, independently of the matchers, and its long
   runs are built from the examples of the catalog
 - `tools/corpora.py`, `tools/evaluate.py`: fetch the benchmark corpora and

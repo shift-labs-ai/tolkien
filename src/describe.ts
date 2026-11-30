@@ -66,7 +66,6 @@ export const yielding = <M extends Matcher>(
 export function partsOf(cls: Class): ClassPart[] {
   return Array.isArray(cls) ? cls.flatMap(partsOf) : [cls as ClassPart];
 }
-const parts = partsOf;
 
 /** Each character of `chars`. */
 export const chars = (chars: string): Class => ({ chars });
@@ -109,7 +108,7 @@ export const one = (cls: Class): Step => exactly(1, cls);
 /** One character of `cls` or more, as many as there are. */
 export const run = (cls: Class): Step => ({
   step: "run",
-  class: parts(cls),
+  class: partsOf(cls),
   min: 1,
 });
 
@@ -123,7 +122,7 @@ export const exactly = (count: number, cls: Class): Step =>
 /** From `min` to `max` characters of `cls`, as many as there are. */
 export const between = (min: number, max: number, cls: Class): Step => ({
   step: "run",
-  class: parts(cls),
+  class: partsOf(cls),
   min,
   max,
 });
@@ -157,7 +156,7 @@ export const number = (maxDigits: number, maxValue: number): Step => ({
 /** One character of `cls`, which `sameSeparator` takes again. */
 export const separator = (cls: Class): Step => ({
   step: "separator",
-  class: parts(cls),
+  class: partsOf(cls),
 });
 
 /** The character the last `separator` took. */
@@ -168,7 +167,7 @@ export const sameSeparator = (): Step => ({ step: "sameSeparator" });
  * text has ended. At the end of a matcher it says the token is not the
  * start of something longer.
  */
-export const not = (cls: Class): Step => ({ step: "not", class: parts(cls) });
+export const not = (cls: Class): Step => ({ step: "not", class: partsOf(cls) });
 
 /** Succeeds, without moving, when `steps` do not succeed here. */
 export const notBefore = (steps: readonly Step[]): Step => ({
@@ -202,7 +201,7 @@ export const either = (choices: readonly (readonly Step[])[]): Step => ({
 /** Steps back over the characters of `cls` at the end of the token. */
 export const trimEnd = (cls: Class): Step => ({
   step: "trimEnd",
-  class: parts(cls),
+  class: partsOf(cls),
 });
 
 /**
@@ -221,7 +220,7 @@ export function matcher(
     kind,
     steps: [...steps],
     ...(count && {
-      count: { of: parts(count.of), min: count.min, max: count.max },
+      count: { of: partsOf(count.of), min: count.min, max: count.max },
     }),
   };
 }

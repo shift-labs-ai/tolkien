@@ -5,7 +5,6 @@
 
 use napi::bindgen_prelude::*;
 use napi::{JsObject, JsTypedArray, TypedArrayType};
-
 use napi_derive::napi;
 
 use crate::describe::{catalog_json, Described};

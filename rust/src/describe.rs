@@ -1,5 +1,6 @@
 //! What the Node and the browser bindings share: a lexer built from
-//! matchers described as JSON, and its tokens as arrays.
+//! matchers described as JSON, its tokens as arrays, and the values a
+//! described walk finds after their names.
 //!
 //! A binding does not call back into JavaScript for a matcher: a call for
 //! every token would cost far more than the token. A matcher comes over
@@ -878,6 +879,38 @@ mod tests {
         assert!(described.named(walk, text, &[9999]).is_err());
         assert!(described.named(walk, text, &[own[1], own[0]]).is_err());
         assert!(described.named(r#"{"name": "NAME"}"#, text, &[]).is_err());
+    }
+
+    /// Every part of a walk and of a value can be described, under the
+    /// names the builders have in JavaScript.
+    #[test]
+    fn every_part_of_a_walk_can_be_described() {
+        let names = r#"[{"kind": "NAME", "steps": [{"step": "text", "text": "pin"}]},
+            {"kind": "LEAD", "steps": [{"step": "text", "text": "your"}]},
+            {"kind": "FIRST", "steps": [{"step": "text", "text": "old_"}]}]"#;
+        let described = Described::new(names).unwrap();
+        let walk = r#"{"name": "NAME", "lead": "LEAD", "words": ["FIRST"], "reach": 6,
+            "ties": ["is"], "verbs": ["was"], "between": 3, "numbers": ["code"],
+            "pairs": [["such", "as"]], "starts": [{"range": ["0", "9"]}], "inProse": true,
+            "value": {"ends": "<", "spaced": true, "keepsMarks": true, "secondPart":
+                {"kind": "P", "steps": [{"step": "text", "text": "x"}]}}}"#;
+        let text = "send your 12 34<b and the pin 77";
+        let tokens = described.tokens(text);
+        let kinds = described.kinds();
+        let own: Vec<u32> = (0..tokens.kinds.len() as u32)
+            .filter(|&at| ["NAME", "LEAD"].contains(&&*kinds[tokens.kinds[at as usize] as usize]))
+            .collect();
+        let found = described.named(walk, text, &own).unwrap();
+        let values: Vec<_> = found
+            .chunks(4)
+            .map(|row| &text[row[1] as usize..row[2] as usize])
+            .collect();
+        assert_eq!(values, ["12 34", "77"]);
+        let unknown = walk.replace("inProse", "prose");
+        assert!(described
+            .named(&unknown, text, &own)
+            .unwrap_err()
+            .contains("unknown field"));
     }
 
     /// The name of a kind is kept once, and so is a list of them.

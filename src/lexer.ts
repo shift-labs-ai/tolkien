@@ -77,8 +77,9 @@ export interface NamedForm {
   reach: number;
   /** Words that tie a value to its name, in lower case: `is`, `of`. */
   ties?: string[];
-  /** Verbs that tie a value to a name up to `between` words back, in lower case. */
+  /** Verbs that tie a value to a name a few words back, in lower case: `the PIN for this card is 4821`. */
   verbs?: string[];
+  /** How many words may stand between a name and such a verb. */
   between?: number;
   /** Words that only say the value is a number, and are a part of the name: `number`. */
   numbers?: string[];
