@@ -1,6 +1,6 @@
 {
   "name": "@shiftlabs/tolkien-wasm",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "WebAssembly build of the tolkien lexer, for browsers",
   "type": "module",
   "main": "wasm.js",
