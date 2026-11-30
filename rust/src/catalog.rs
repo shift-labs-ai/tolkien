@@ -30,9 +30,10 @@
 //! its kind with [`named`]. They are given in an order that matters: where
 //! two could take the same text, the more specific stands first.
 //!
-//! A matcher here checks shape, as the built-in ones do. Three check
-//! their digits as well, [`CARD_NUMBER`], [`IBAN`] and [`ISIN`]: each
-//! entry says in its source what it checks and what it leaves.
+//! A matcher here checks shape, as the built-in ones do. Some check
+//! their digits as well: [`CARD_NUMBER`], [`IBAN`], [`ISIN`] and the
+//! national numbers of a person, such as [`PL_PESEL`]. Each entry says
+//! in its source what it checks and what it leaves.
 
 use crate::chars::is_letter_or_digit;
 use crate::matchers::{rest_of_address, MONTH_NAMES};
@@ -239,6 +240,294 @@ fn luhn(digits: impl DoubleEndedIterator<Item = u32>) -> bool {
 /// formula over the digits before it, each letter read as two digits.
 fn isin_check(text: &str) -> bool {
     luhn(check_digits(text).collect::<Vec<_>>().into_iter())
+}
+
+/// A dash, or none: what usage puts between the parts of a number.
+fn dash() -> Step {
+    Step::optional([text("-")])
+}
+
+/// Exactly `count` ASCII digits.
+fn of(count: usize) -> Step {
+    Step::exactly(count, digit())
+}
+
+/// The number does not go on after a full stop or a dash with a digit.
+fn alone() -> Step {
+    Step::not_before([Step::one(Class::chars(".-")), Step::one(digit())])
+}
+
+/// A pattern of the kind `kind` whose token has to pass `check`.
+fn checked<const N: usize>(
+    kind: &'static str,
+    steps: [Step; N],
+    check: fn(&str) -> bool,
+) -> Box<dyn Matcher> {
+    Box::new(Pattern::new(kind, steps).with_check(check))
+}
+
+/// The ASCII digits of `text`, each as its value.
+fn digits_of(text: &str) -> Vec<u32> {
+    let digits = text.bytes().filter(u8::is_ascii_digit);
+    digits.map(|byte| u32::from(byte - b'0')).collect()
+}
+
+/// The digits, each times its weight, summed.
+fn weighted(digits: &[u32], weights: &[u32]) -> u32 {
+    digits
+        .iter()
+        .zip(weights)
+        .map(|(digit, weight)| digit * weight)
+        .sum()
+}
+
+/// The number two digits from `at` on stand for.
+fn two(digits: &[u32], at: usize) -> u32 {
+    digits[at] * 10 + digits[at + 1]
+}
+
+/// True when `month` has a day `day`. 29 February is one in any year: a
+/// number has two digits of its year, or none.
+fn is_day(day: u32, month: u32) -> bool {
+    const DAYS: [u32; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    (1..=12).contains(&month) && (1..=DAYS[month as usize - 1]).contains(&day)
+}
+
+/// The check letters of a Spanish DNI, by the number modulo 23.
+const DNI_LETTERS: &str = "TRWAGMYFPDXBNJZSQVHLCKE";
+
+/// True when the last character of `text` is the check letter of the
+/// number `number`.
+fn dni_letter(text: &str, number: u32) -> bool {
+    text.bytes().last() == Some(DNI_LETTERS.as_bytes()[number as usize % 23])
+}
+
+fn es_dni_check(text: &str) -> bool {
+    dni_letter(
+        text,
+        digits_of(text)
+            .iter()
+            .fold(0, |number, digit| number * 10 + digit),
+    )
+}
+
+fn es_nie_check(text: &str) -> bool {
+    let first = match text.as_bytes()[0] {
+        b'X' => 0,
+        b'Y' => 1,
+        _ => 2,
+    };
+    dni_letter(
+        text,
+        digits_of(text)
+            .iter()
+            .fold(first, |number, digit| number * 10 + digit),
+    )
+}
+
+/// The letters of the months in an Italian tax code, January first.
+const CF_MONTHS: &str = "ABCDEHLMPRST";
+
+/// The check of an Italian tax code: its day is one of its month, and
+/// its last letter is the sum of the others modulo 26, a character at an
+/// odd place counted by `ODD` and one at an even place by its own value.
+fn it_cf_check(text: &str) -> bool {
+    const ODD: [u32; 26] = [
+        1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18, 20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24,
+        23,
+    ];
+    // A digit, or the letter that stands for it where two persons would
+    // share a code.
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => u32::from(byte - b'0'),
+        _ => "LMNPQRSTUV"
+            .bytes()
+            .position(|letter| letter == byte)
+            .unwrap_or(0) as u32,
+    };
+    let value = |byte: u8| match byte {
+        b'0'..=b'9' => u32::from(byte - b'0'),
+        _ => u32::from(byte - b'A'),
+    };
+    let bytes = text.as_bytes();
+    let month = CF_MONTHS
+        .bytes()
+        .position(|letter| letter == bytes[8])
+        .map_or(0, |at| at as u32 + 1);
+    let day = (digit(bytes[9]) * 10 + digit(bytes[10])) % 40;
+    let sum: u32 = bytes[..15]
+        .iter()
+        .enumerate()
+        .map(|(at, &byte)| {
+            if at % 2 == 0 {
+                ODD[value(byte) as usize]
+            } else {
+                value(byte)
+            }
+        })
+        .sum();
+    is_day(day, month) && u32::from(bytes[15] - b'A') == sum % 26
+}
+
+/// The check characters of a Finnish identity code, by the number modulo 31.
+const HETU_CHECKS: &str = "0123456789ABCDEFHJKLMNPRSTUVWXY";
+
+fn fi_hetu_check(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let date = digits_of(&text[..6]);
+    let individual = digits_of(&text[7..10])
+        .iter()
+        .fold(0, |number, digit| number * 10 + digit);
+    let number = date.iter().fold(0, |number, digit| number * 10 + digit) * 1000 + individual;
+    is_day(two(&date, 0), two(&date, 2))
+        && (2..=899).contains(&individual)
+        && bytes[10] == HETU_CHECKS.as_bytes()[number as usize % 31]
+}
+
+fn se_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let digits = &digits[digits.len() - 10..];
+    // 60 is added to the day of a coordination number.
+    let day = two(digits, 4);
+    is_day(if day > 60 { day - 60 } else { day }, two(digits, 2)) && luhn(digits.iter().copied())
+}
+
+fn dk_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    is_day(two(&digits, 0), two(&digits, 2))
+}
+
+fn cz_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let first = digits[..9]
+        .iter()
+        .fold(0u64, |number, &digit| number * 10 + u64::from(digit));
+    is_day(two(&digits, 4), two(&digits, 2) % 50 % 20)
+        && digits
+            .get(9)
+            .is_none_or(|&last| u64::from(last) == first % 11 % 10)
+}
+
+fn ru_snils_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    weighted(&digits[..9], &[9, 8, 7, 6, 5, 4, 3, 2, 1]) % 101 % 100 == two(&digits, 9)
+}
+
+fn us_itin_check(text: &str) -> bool {
+    let group = two(&digits_of(text), 3);
+    (70..=99).contains(&group) && group != 89 && group != 93
+}
+
+fn ro_cnp_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let check = weighted(&digits[..12], &[2, 7, 9, 1, 4, 6, 3, 5, 8, 2, 7, 9]) % 11;
+    is_day(two(&digits, 5), two(&digits, 3)) && digits[12] == if check == 10 { 1 } else { check }
+}
+
+fn ru_inn_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    weighted(&digits[..10], &[7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) % 11 % 10 == digits[10]
+        && weighted(&digits[..11], &[3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) % 11 % 10 == digits[11]
+}
+
+fn no_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    // 40 is added to the day of a D-number and to the month of an H-number.
+    let less_40 = |number: u32| if number > 40 { number - 40 } else { number };
+    let check =
+        |count: usize, weights: &[u32]| (11 - weighted(&digits[..count], weights) % 11) % 11;
+    // The individual number says the century, and is one its year has:
+    // 000 to 499 for 1900 to 1999, 500 to 749 for 1854 to 1899, 500 to
+    // 999 for 2000 to 2039, and 900 to 999 for 1940 to 1999 as well.
+    let (year, individual) = (two(&digits, 4), digits[6] * 100 + two(&digits, 7));
+    let issued =
+        individual < 500 || year < 40 || (individual < 750 && year >= 54) || individual >= 900;
+    is_day(less_40(two(&digits, 0)), less_40(two(&digits, 2)))
+        && issued
+        && check(9, &[3, 7, 6, 1, 8, 9, 4, 5, 2]) == digits[9]
+        && check(10, &[5, 4, 3, 2, 7, 6, 5, 4, 3, 2]) == digits[10]
+}
+
+fn pl_pesel_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let check = (10 - weighted(&digits[..10], &[1, 3, 7, 9, 1, 3, 7, 9, 1, 3]) % 10) % 10;
+    is_day(two(&digits, 4), two(&digits, 2) % 20) && check == digits[10]
+}
+
+fn gr_amka_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    is_day(two(&digits, 0), two(&digits, 2)) && luhn(digits.iter().copied())
+}
+
+fn br_cpf_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let first = (11 - weighted(&digits[..9], &[10, 9, 8, 7, 6, 5, 4, 3, 2]) % 11) % 11 % 10;
+    let sum = weighted(&digits[..9], &[11, 10, 9, 8, 7, 6, 5, 4, 3]) + 2 * first;
+    digits.iter().any(|&digit| digit != 0)
+        && first == digits[9]
+        && (11 - sum % 11) % 11 % 10 == digits[10]
+}
+
+fn tr_kimlik_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let first = (10 - weighted(&digits[..9], &[3, 1, 3, 1, 3, 1, 3, 1, 3]) % 10) % 10;
+    let second = (first + digits[..9].iter().sum::<u32>()) % 10;
+    first == digits[9] && second == digits[10]
+}
+
+/// The check of a German tax identification number: one digit stands
+/// twice or three times among the first ten, and the eleventh is the
+/// check digit of ISO 7064, MOD 11,10.
+fn de_steuer_id_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let mut times = [0; 10];
+    for &digit in &digits[..10] {
+        times[digit as usize] += 1;
+    }
+    let mut repeated = times.iter().filter(|&&count| count > 1);
+    let once = matches!(repeated.next(), Some(2 | 3)) && repeated.next().is_none();
+    let check = digits.iter().fold(5, |check, digit| {
+        ((if check == 0 { 10 } else { check }) * 2 % 11 + digit) % 10
+    });
+    once && check == 1
+}
+
+fn hu_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    weighted(&digits[..9], &[1, 2, 3, 4, 5, 6, 7, 8, 9]) % 11 == digits[9]
+}
+
+fn ua_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    // The first weight is -1: the sum is taken with the first digit off.
+    let sum = weighted(&digits[1..9], &[5, 7, 9, 4, 6, 10, 5, 7]) as i32 - digits[0] as i32;
+    sum.rem_euclid(11) % 10 == digits[9] as i32
+}
+
+fn gb_nhs_check(text: &str) -> bool {
+    weighted(&digits_of(text), &[10, 9, 8, 7, 6, 5, 4, 3, 2, 1]).is_multiple_of(11)
+}
+
+fn nl_bsn_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let sum = weighted(&digits[..8], &[9, 8, 7, 6, 5, 4, 3, 2]);
+    digits.iter().any(|&digit| digit != 0) && sum % 11 == digits[8]
+}
+
+fn pt_nif_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    (11 - weighted(&digits[..8], &[9, 8, 7, 6, 5, 4, 3, 2]) % 11) % 11 % 10 == digits[8]
+}
+
+fn il_id_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    digits.iter().any(|&digit| digit != 0) && luhn(digits.iter().copied())
+}
+
+fn gr_afm_check(text: &str) -> bool {
+    let digits = digits_of(text);
+    let sum = digits[..8].iter().fold(0, |sum, digit| sum * 2 + digit);
+    digits.iter().any(|&digit| digit != 0) && sum * 2 % 11 % 10 == digits[8]
 }
 
 /// Four numbers from 0 to 255 joined by full stops.
@@ -797,6 +1086,54 @@ pub const UK_DRIVING_LICENCE: &str = "UK_DRIVING_LICENCE";
 pub const CH_UID: &str = "CH_UID";
 /// Kind of Russian mobile numbers as they are dialled inside the country.
 pub const RU_MOBILE_NUMBER: &str = "RU_MOBILE_NUMBER";
+/// Kind of Spanish foreigners' identity numbers (NIE).
+pub const ES_NIE: &str = "ES_NIE";
+/// Kind of Spanish national identity numbers (DNI).
+pub const ES_DNI: &str = "ES_DNI";
+/// Kind of Italian tax codes of persons (codice fiscale).
+pub const IT_CODICE_FISCALE: &str = "IT_CODICE_FISCALE";
+/// Kind of Finnish personal identity codes (henkilötunnus).
+pub const FI_HETU: &str = "FI_HETU";
+/// Kind of Swedish personal identity numbers (personnummer).
+pub const SE_PERSONNUMMER: &str = "SE_PERSONNUMMER";
+/// Kind of Danish personal identification numbers (CPR).
+pub const DK_CPR: &str = "DK_CPR";
+/// Kind of Czech and Slovak birth numbers (rodné číslo).
+pub const CZ_RODNE_CISLO: &str = "CZ_RODNE_CISLO";
+/// Kind of Russian insurance numbers of an individual account (SNILS).
+pub const RU_SNILS: &str = "RU_SNILS";
+/// Kind of United States individual taxpayer identification numbers (ITIN).
+pub const US_ITIN: &str = "US_ITIN";
+/// Kind of Romanian personal numerical codes (CNP).
+pub const RO_CNP: &str = "RO_CNP";
+/// Kind of Russian taxpayer numbers of a person (INN).
+pub const RU_INN: &str = "RU_INN";
+/// Kind of Norwegian birth numbers (fødselsnummer).
+pub const NO_FODSELSNUMMER: &str = "NO_FODSELSNUMMER";
+/// Kind of Polish national identification numbers (PESEL).
+pub const PL_PESEL: &str = "PL_PESEL";
+/// Kind of Greek social security numbers (AMKA).
+pub const GR_AMKA: &str = "GR_AMKA";
+/// Kind of Brazilian taxpayer numbers of a person (CPF).
+pub const BR_CPF: &str = "BR_CPF";
+/// Kind of Turkish identification numbers (T.C. Kimlik No.).
+pub const TR_KIMLIK: &str = "TR_KIMLIK";
+/// Kind of German tax identification numbers (Steuer-IdNr).
+pub const DE_STEUER_ID: &str = "DE_STEUER_ID";
+/// Kind of Hungarian tax identification numbers of a person (adóazonosító jel).
+pub const HU_ADOAZONOSITO: &str = "HU_ADOAZONOSITO";
+/// Kind of Ukrainian taxpayer numbers of a person (RNOKPP).
+pub const UA_RNOKPP: &str = "UA_RNOKPP";
+/// Kind of National Health Service numbers of England, Wales and the Isle of Man.
+pub const GB_NHS: &str = "GB_NHS";
+/// Kind of Dutch citizen service numbers (BSN).
+pub const NL_BSN: &str = "NL_BSN";
+/// Kind of Portuguese tax identification numbers (NIF).
+pub const PT_NIF: &str = "PT_NIF";
+/// Kind of Israeli identity numbers (mispar zehut).
+pub const IL_ID: &str = "IL_ID";
+/// Kind of Greek tax registry numbers (AFM).
+pub const GR_AFM: &str = "GR_AFM";
 /// Kind of cookies with their attributes, as a `Set-Cookie` header has them.
 pub const HTTP_COOKIE: &str = "HTTP_COOKIE";
 /// Kind of addresses that hold a user's name and password.
@@ -2244,6 +2581,225 @@ const ENTRIES: &[Entry] = &[
             )
         },
     },
+    // National numbers of a person. Those of digits alone come last, the
+    // longer and the more closely checked first: what a shape and one check
+    // digit say, any number says one time in ten.
+    Entry {
+        kind: ES_NIE,
+        group: Group::Personal,
+        summary: "`X`, `Y` or `Z`, seven digits and the check letter they give, with a dash after the first letter and before the last or not",
+        source: "Ministerio del Interior, as summarised in Wikipedia, Número de identidad de extranjero: the letter stands for 0, 1 or 2, and the check letter is that of the DNI over the eight digits so read. The dashes are usage (checked against python-stdnum 2.2)",
+        matches: &[("Z0030463Q", "Z0030463Q"), ("X-0729198-Y.", "X-0729198-Y")],
+        rejects: &["Z0030463R", "W0030463Q", "Z003046Q", "z0030463q", "Z00304631Q"],
+        build: || checked(ES_NIE, [Step::one(Class::chars("XYZ")), dash(), of(7), dash(), Step::one(Class::chars(DNI_LETTERS)), end()], es_nie_check),
+    },
+    Entry {
+        kind: ES_DNI,
+        group: Group::Personal,
+        summary: "Eight digits and the check letter they give, with a dash between them or not",
+        source: "Real Decreto 1553/2005, article 11, as summarised in Wikipedia, National identification number, Spain: `00000000-A`, the letter being that at the place of the number modulo 23 in `TRWAGMYFPDXBNJZSQVHLCKE` (checked against python-stdnum 2.2)",
+        matches: &[("55150587Z", "55150587Z"), ("44834782-P,", "44834782-P")],
+        rejects: &["55150587A", "5515058Z", "551505871Z", "55150587z", "55150587ZZ"],
+        build: || checked(ES_DNI, [of(8), dash(), Step::one(Class::chars(DNI_LETTERS)), end()], es_dni_check),
+    },
+    Entry {
+        kind: IT_CODICE_FISCALE,
+        group: Group::Personal,
+        summary: "Six capitals, two digits of a year, the letter of a month, two digits of a day, a capital and three digits of a place, and the check letter they give",
+        source: "Decreto ministeriale 23 dicembre 1976, as summarised in Wikipedia, Codice fiscale: sixteen characters, the month one of `ABCDEHLMPRST`, the day with 40 added for a woman, and a check letter from the sum of the characters at odd and even places modulo 26. A digit may be one of `LMNPQRSTUV` where two persons would share a code. The code of eleven digits of a company is not taken (checked against python-stdnum 2.2)",
+        matches: &[("SLTSRT91B03K320B", "SLTSRT91B03K320B"), ("PFTBPD61A52H405H.", "PFTBPD61A52H405H")],
+        rejects: &["SLTSRT91B03K320C", "SLTSRT91F03K320B", "SLTSRT91B03K320", "sltsrt91b03k320b", "SLTSRT91B03K320BX", "SLTSRT91B33K320Z"],
+        build: || { let omocodia = || digit() | Class::chars("LMNPQRSTUV"); checked(IT_CODICE_FISCALE, [Step::exactly(6, upper()), Step::exactly(2, omocodia()), Step::one(Class::chars(CF_MONTHS)), Step::exactly(2, omocodia()), Step::one(upper()), Step::exactly(3, omocodia()), Step::one(upper()), end()], it_cf_check) },
+    },
+    Entry {
+        kind: FI_HETU,
+        group: Group::Personal,
+        summary: "Six digits of a date of birth, a sign of the century, three digits and the check character they give",
+        source: "Digital and Population Data Services Agency, as summarised in Wikipedia, National identification number, Finland: `DDMMYYCZZZQ`, the century sign one of `+`, `-`, `U` to `Y` and `A` to `F`, the individual number 002 to 899, and the check character at the place of `DDMMYYZZZ` modulo 31 in `0123456789ABCDEFHJKLMNPRSTUVWXY` (checked against python-stdnum 2.2)",
+        matches: &[("131052-308T", "131052-308T"), ("161270-586Y.", "161270-586Y")],
+        rejects: &["131052-308U", "310252-308Y", "131052-000T", "131052G308T", "131052-308TT", "131052-9085"],
+        build: || checked(FI_HETU, [of(6), Step::one(Class::chars("+-ABCDEFUVWXY")), of(3), Step::one(Class::chars(HETU_CHECKS)), end()], fi_hetu_check),
+    },
+    Entry {
+        kind: SE_PERSONNUMMER,
+        group: Group::Personal,
+        summary: "Six or eight digits of a date of birth, a dash or a plus, three digits and the check digit they give",
+        source: "Skatteverket, as summarised in Wikipedia, Personal identity number (Sweden): `YYMMDD-NNGC`, a plus for the dash from the age of 100, the year in four digits where a register writes it so, 60 added to the day for a coordination number, and the check digit of Luhn's formula over the ten digits. Written with nothing between its parts it is any number of ten digits and is not taken (checked against python-stdnum 2.2)",
+        matches: &[("821024-0084", "821024-0084"), ("19720617-7474,", "19720617-7474"), ("480420+9049", "480420+9049")],
+        rejects: &["821024-0085", "821324-0084", "821024 0084", "8210240084", "821024-00841", "821024-0084-1"],
+        build: || checked(SE_PERSONNUMMER, [Step::either([[of(8)], [of(6)]]), Step::one(Class::chars("-+")), of(4), alone(), end()], se_check),
+    },
+    Entry {
+        kind: DK_CPR,
+        group: Group::Personal,
+        summary: "Six digits of a date of birth, a dash and four digits",
+        source: "CPR-kontoret, as summarised in Wikipedia, Personal identification number (Denmark): `DDMMYY-SSSS`. The check digit of modulus 11 is not asked: numbers without it are issued since 2007. Nor is the century the seventh digit says: a date that is still to come is not refused. Without the dash it is any number of ten digits and is not taken (checked against python-stdnum 2.2)",
+        matches: &[("160174-8515", "160174-8515"), ("120978-1032.", "120978-1032")],
+        rejects: &["320174-8515", "161374-8515", "160174-851", "1601748515", "160174-85151", "160174-8515-2"],
+        build: || checked(DK_CPR, [of(6), text("-"), of(4), alone(), end()], dk_check),
+    },
+    Entry {
+        kind: CZ_RODNE_CISLO,
+        group: Group::Personal,
+        summary: "Six digits of a date of birth, a slash and three or four digits; with four, the number is one that eleven divides",
+        source: "Zákon č. 133/2000 Sb., § 13, as summarised in Wikipedia, National identification number, Czech Republic: `YYMMDD/SSSC`, 50 added to the month for a woman and 20 where the numbers of a day ran out, and three digits after the slash for a person born before 1954. The first nine digits modulo 11, and 0 for 10, are the last. Without the slash it is any number and is not taken (checked against python-stdnum 2.2)",
+        matches: &[("676107/4188", "676107/4188"), ("590405/8765.", "590405/8765"), ("476205/047 x", "476205/047")],
+        rejects: &["676107/4189", "671307/4188", "676132/4188", "6761074188", "676107/41881", "67610/4188"],
+        build: || checked(CZ_RODNE_CISLO, [of(6), text("/"), Step::between(3, 4, digit()), alone(), end()], cz_check),
+    },
+    Entry {
+        kind: RU_SNILS,
+        group: Group::Personal,
+        summary: "Digits in three groups of three joined by dashes, a space or a dash, and the two check digits they give",
+        source: "Pension Fund of the Russian Federation, as summarised in Wikipedia, Контрольное число, СНИЛС: `XXX-XXX-XXX YY`, the check number being the sum of the nine digits, each times its place counted from the right, modulo 101, and 00 for 100. Written as eleven digits together it is any number and is not taken",
+        matches: &[("112-233-445 95", "112-233-445 95"), ("160-956-978 07.", "160-956-978 07"), ("471-893-250-18", "471-893-250-18")],
+        rejects: &["112-233-445 96", "112-233-445", "112 233 445 95", "11223344595", "112-233-445 951"],
+        build: || checked(RU_SNILS, [of(3), text("-"), of(3), text("-"), of(3), Step::one(Class::chars(" -")), of(2), alone(), end()], ru_snils_check),
+    },
+    Entry {
+        kind: US_ITIN,
+        group: Group::Personal,
+        summary: "`9` and two digits, a dash, two digits from 70 to 99 without 89 and 93, a dash and four digits",
+        source: "Internal Revenue Service, Individual Taxpayer Identification Number: nine digits written as a social security number is, which start with 9 and have a fourth and fifth digit in the ranges the service issues. The ranges are those of python-stdnum 2.2; the service has widened them and may again",
+        matches: &[("972-78-4468", "972-78-4468"), ("950-78-7835.", "950-78-7835")],
+        rejects: &["972-68-4468", "872-78-4468", "972-89-4468", "972784468", "972-78-44681", "972-78-4468-1"],
+        build: || checked(US_ITIN, [text("9"), of(2), text("-"), of(2), text("-"), of(4), alone(), end()], us_itin_check),
+    },
+    Entry {
+        kind: RO_CNP,
+        group: Group::Personal,
+        summary: "Thirteen digits: one from 1 to 9, six of a date of birth, two of a county, three, and the check digit they give",
+        source: "Legea nr. 119/1996, as summarised in Wikipedia, National identification number, Romania: the digits times those of `279146358279`, summed, modulo 11, and 1 for 10, are the last. The county is not checked (checked against python-stdnum 2.2)",
+        matches: &[("1800101221144", "1800101221144"), ("1610814352331.", "1610814352331")],
+        rejects: &["1800101221145", "0800101221144", "1801301221144", "180010122114", "18001012211441"],
+        build: || checked(RO_CNP, [Step::one(Class::range('1', '9')), of(12), alone(), end()], ro_cnp_check),
+    },
+    Entry {
+        kind: RU_INN,
+        group: Group::Personal,
+        summary: "Twelve digits, of which the last two are the check digits the others give",
+        source: "Federal Tax Service, order ММВ-7-6/435@ (2012), as summarised in python-stdnum 2.2, ru.inn: the first ten digits times 7, 2, 4, 10, 3, 5, 9, 4, 6 and 8, summed, modulo 11 and then 10, are the eleventh, and the first eleven times 3 and the same weights the twelfth. The number of ten digits of a company is not taken",
+        matches: &[("123456789047", "123456789047"), ("422139244472,", "422139244472")],
+        rejects: &["123456789037", "12345678904", "1234567890471", "1234567894"],
+        build: || checked(RU_INN, [of(12), alone(), end()], ru_inn_check),
+    },
+    Entry {
+        kind: NO_FODSELSNUMMER,
+        group: Group::Personal,
+        summary: "Eleven digits, six of a date of birth and five, together or with a space between the two, of which the last two are the check digits the others give",
+        source: "Skatteetaten, as summarised in Wikipedia, National identification number, Norway: `DDMMYY`, an individual number of three digits and two check digits, each from a weighted sum modulo 11. The individual number is in the range its year of birth has, and 40 is added to the day of a D-number and to the month of an H-number (checked against python-stdnum 2.2)",
+        matches: &[("22128939605", "22128939605"), ("140548 25464.", "140548 25464")],
+        rejects: &["22128939606", "32128939605", "22138939605", "2212893960", "221289396051"],
+        build: || checked(NO_FODSELSNUMMER, [of(6), Step::optional([text(" ")]), of(5), alone(), end()], no_check),
+    },
+    Entry {
+        kind: PL_PESEL,
+        group: Group::Personal,
+        summary: "Eleven digits: six of a date of birth, with the century in the month, four, and the check digit they give",
+        source: "Ustawa o ewidencji ludności, as summarised in Wikipedia, PESEL: `YYMMDDZZZXQ`, 20, 40, 60 or 80 added to the month for the century, and a check digit from the digits times 1, 3, 7, 9 in turn (checked against python-stdnum 2.2)",
+        matches: &[("44051401359", "44051401359"), ("86040925590.", "86040925590")],
+        rejects: &["44051401358", "44131401359", "44053201359", "4405140135", "440514013591"],
+        build: || checked(PL_PESEL, [of(11), alone(), end()], pl_pesel_check),
+    },
+    Entry {
+        kind: GR_AMKA,
+        group: Group::Personal,
+        summary: "Eleven digits: six of a date of birth, four, and the check digit they give",
+        source: "ΗΔΙΚΑ, What is AMKA: `DDMMYY`, a serial number of four digits and a check digit, which is that of Luhn's formula (checked against python-stdnum 2.2)",
+        matches: &[("12059363825", "12059363825"), ("02127244123,", "02127244123")],
+        rejects: &["12059363826", "32059363825", "12139363825", "1205936382", "120593638251"],
+        build: || checked(GR_AMKA, [of(11), alone(), end()], gr_amka_check),
+    },
+    Entry {
+        kind: BR_CPF,
+        group: Group::Personal,
+        summary: "Eleven digits, together or as three groups of three joined by full stops, a dash and two, of which the last two are the check digits the others give",
+        source: "Receita Federal, as summarised in Wikipedia, Cadastro de Pessoas Físicas: `000.000.000-00`, each check digit from a weighted sum modulo 11 (checked against python-stdnum 2.2)",
+        matches: &[("682.300.412-61", "682.300.412-61"), ("38655008036.", "38655008036")],
+        rejects: &["682.300.412-62", "682.300.412.61", "682.300.41-261", "3865500803", "386550080361"],
+        build: || checked(BR_CPF, [Step::either([vec![of(3), text("."), of(3), text("."), of(3), text("-"), of(2)], vec![of(11)]]), alone(), end()], br_cpf_check),
+    },
+    Entry {
+        kind: TR_KIMLIK,
+        group: Group::Personal,
+        summary: "Eleven digits, the first no zero, of which the last two are the check digits the others give",
+        source: "Nüfus ve Vatandaşlık İşleri Genel Müdürlüğü, as summarised in Wikipedia, Turkish Identification Number: eleven digits with two trailing check digits (checked against python-stdnum 2.2, tr.tckimlik)",
+        matches: &[("94619245044", "94619245044"), ("63065525024.", "63065525024")],
+        rejects: &["94619245045", "04619245044", "9461924504", "946192450441"],
+        build: || checked(TR_KIMLIK, [Step::one(Class::range('1', '9')), of(10), alone(), end()], tr_kimlik_check),
+    },
+    Entry {
+        kind: DE_STEUER_ID,
+        group: Group::Personal,
+        summary: "Eleven digits, the first no zero, together or in groups of two, three, three and three with spaces, of which one digit stands twice or three times among the first ten and the last is the check digit they give",
+        source: "§ 139b Abgabenordnung and the Bundeszentralamt für Steuern, as summarised in Wikipedia, Steuerliche Identifikationsnummer: among the first ten digits exactly one stands twice or three times, and the eleventh is the check digit of ISO 7064, MOD 11,10. The groups are how the office prints it (checked against python-stdnum 2.2)",
+        matches: &[("51407825691", "51407825691"), ("47 194 360 424.", "47 194 360 424")],
+        rejects: &["51407825692", "01407825691", "5140782569", "514078256911", "12345678903"],
+        build: || checked(DE_STEUER_ID, [Step::not_before([text("0")]), Step::either([vec![of(11)], vec![of(2), text(" "), of(3), text(" "), of(3), text(" "), of(3)]]), alone(), end()], de_steuer_id_check),
+    },
+    Entry {
+        kind: HU_ADOAZONOSITO,
+        group: Group::Personal,
+        summary: "`8` and nine digits, of which the last is the check digit the others give",
+        source: "1996. évi XX. törvény, as summarised in Wikipedia, Adóazonosító jel: ten digits, the first an 8 for a private person, five for the day of birth counted from 1867 and three of a serial number; the digits, each times its place, summed, modulo 11 are the tenth",
+        matches: &[("8989180333", "8989180333"), ("8733979723.", "8733979723")],
+        rejects: &["8989180334", "7989180333", "898918033", "89891803331"],
+        build: || checked(HU_ADOAZONOSITO, [text("8"), of(9), alone(), end()], hu_check),
+    },
+    Entry {
+        kind: UA_RNOKPP,
+        group: Group::Personal,
+        summary: "Ten digits, of which the last is the check digit the others give",
+        source: "Law of Ukraine 320/94-ВР, as summarised in Wikipedia, РНОКПП: ten digits, five for the day of birth counted from 1900, four of a serial number and a check digit from the digits times -1, 5, 7, 9, 4, 6, 10, 5 and 7, summed, modulo 11 and then 10 (checked against python-stdnum 2.2)",
+        matches: &[("2352772645", "2352772645"), ("3308323456.", "3308323456")],
+        rejects: &["2352772646", "235277264", "23527726451"],
+        build: || checked(UA_RNOKPP, [of(10), alone(), end()], ua_check),
+    },
+    Entry {
+        kind: GB_NHS,
+        group: Group::Personal,
+        summary: "Ten digits, together or in groups of three, three and four with spaces, of which the last is the check digit the others give",
+        source: "NHS England, NHS number, as summarised in Wikipedia, NHS number: ten digits shown as `3 3 4`, the tenth a check digit of modulus 11 over the first nine times 10 down to 2; a number whose check would be 10 is not issued (checked against python-stdnum 2.2)",
+        matches: &[("7860417804", "7860417804"), ("128 159 8763.", "128 159 8763")],
+        rejects: &["7860417805", "786041780", "78604178041", "786 0417 804"],
+        build: || checked(GB_NHS, [Step::either([vec![of(3), text(" "), of(3), text(" "), of(4)], vec![of(10)]]), alone(), end()], gb_nhs_check),
+    },
+    Entry {
+        kind: NL_BSN,
+        group: Group::Personal,
+        summary: "Nine digits, of which the last is the check digit the others give",
+        source: "Wet algemene bepalingen burgerservicenummer, as summarised in Wikipedia, Burgerservicenummer: nine digits that pass the elfproef, the first eight times 9 down to 2 less the ninth being one that eleven divides. A number written with eight digits, its first zero left out, is not taken (checked against python-stdnum 2.2)",
+        matches: &[("782987928", "782987928"), ("607431155.", "607431155")],
+        rejects: &["782987929", "78298792", "7829879281", "000000000"],
+        build: || checked(NL_BSN, [of(9), alone(), end()], nl_bsn_check),
+    },
+    Entry {
+        kind: PT_NIF,
+        group: Group::Personal,
+        summary: "Nine digits, the first no zero, of which the last is the check digit the others give",
+        source: "Decreto-Lei n.º 14/2013, as summarised in python-stdnum 2.2, pt.nif: nine digits, the first eight times 9 down to 2, summed, give the ninth by modulus 11. What the first digit says of the taxpayer is not checked",
+        matches: &[("158695356", "158695356"), ("501964843.", "501964843")],
+        rejects: &["158695357", "058695356", "15869535", "1586953561"],
+        build: || checked(PT_NIF, [Step::one(Class::range('1', '9')), of(8), alone(), end()], pt_nif_check),
+    },
+    Entry {
+        kind: IL_ID,
+        group: Group::Personal,
+        summary: "Nine digits, of which the last is the check digit the others give",
+        source: "Population and Immigration Authority, as summarised in Wikipedia, National identification number, Israel: a prefix of one digit, seven digits and a check digit, which is that of Luhn's formula. A number written with fewer digits, its first zeros left out, is not taken (checked against python-stdnum 2.2)",
+        matches: &[("609234133", "609234133"), ("659658637.", "659658637")],
+        rejects: &["609234134", "60923413", "6092341331", "000000000"],
+        build: || checked(IL_ID, [of(9), alone(), end()], il_id_check),
+    },
+    Entry {
+        kind: GR_AFM,
+        group: Group::Personal,
+        summary: "Nine digits, of which the last is the check digit the others give",
+        source: "Ανεξάρτητη Αρχή Δημοσίων Εσόδων, as summarised in python-stdnum 2.2, gr.vat: nine digits, the first eight each times a power of two from 256 down to 2, summed, modulo 11 and then 10, are the ninth",
+        matches: &[("692332159", "692332159"), ("094259216.", "094259216")],
+        rejects: &["692332150", "69233215", "6923321591", "000000000"],
+        build: || checked(GR_AFM, [of(9), alone(), end()], gr_afm_check),
+    },
     Entry {
         kind: PHONE_NUMBER,
         group: Group::Personal,
@@ -2581,11 +3137,67 @@ mod tests {
     #[test]
     fn long_runs_are_lexed_in_linear_time_with_the_whole_catalog() {
         const UNITS: &[&str] = &[
-            "1 ", "12-", "1111 ", "1.", "10.0.", "1d:", "1:", "::", "ab:", "a.", "a.b.", "1/",
-            "+1 ", "(1) ", "0 1 ", "01.", "1e", "0x", "#f", "v1.", "./", "~/a", "AB12 ", "GB29",
-            "eyJ.", "-----", "5 k", "1st ", ":-", "$A", "13", "3a", "bc1", "ssh://", "C:\\", "1,",
-            "UTC+", "d4", "a=", "a=b;", "a=1; ", "ab://", "ab://a:", "756.", "65 ", "1 84 ",
-            "AB 12 ", "SW1A ", "BD51 ", "12345-", "US12",
+            "1 ",
+            "12-",
+            "1111 ",
+            "1.",
+            "10.0.",
+            "1d:",
+            "1:",
+            "::",
+            "ab:",
+            "a.",
+            "a.b.",
+            "1/",
+            "+1 ",
+            "(1) ",
+            "0 1 ",
+            "01.",
+            "1e",
+            "0x",
+            "#f",
+            "v1.",
+            "./",
+            "~/a",
+            "AB12 ",
+            "GB29",
+            "eyJ.",
+            "-----",
+            "5 k",
+            "1st ",
+            ":-",
+            "$A",
+            "13",
+            "3a",
+            "bc1",
+            "ssh://",
+            "C:\\",
+            "1,",
+            "UTC+",
+            "d4",
+            "a=",
+            "a=b;",
+            "a=1; ",
+            "ab://",
+            "ab://a:",
+            "756.",
+            "65 ",
+            "1 84 ",
+            "AB 12 ",
+            "SW1A ",
+            "BD51 ",
+            "12345-",
+            "US12",
+            "123456789 ",
+            "12345678901 ",
+            "123456-",
+            "123456/",
+            "123-456-789 ",
+            "12 345 678 ",
+            "123 456 ",
+            "123.456.789-",
+            "X1234567",
+            "ABCDEF12A12A123",
         ];
         let lexer = Lexer::with(all()).unwrap();
         for unit in UNITS {

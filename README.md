@@ -122,7 +122,7 @@ Phone numbers, IP and MAC addresses and much else are in
 
 ## The catalog
 
-Fifty-four more matchers, for what some texts hold and some users look
+Seventy-eight more matchers, for what some texts hold and some users look
 for: network addresses, secrets, payment details, personal numbers,
 technical identifiers and the smaller forms of written text. None is in
 the default lexer. Add all of them, a group, or one by its kind:
@@ -197,6 +197,30 @@ On the command line, `tolkien --catalog` adds them all.
 | `VIN` | personal | Seventeen capitals and digits without `I`, `O` and `Q`, with a letter among them and four digits at the end | `1FTEW1EP0LFC35936` |
 | `COORDINATES` | personal | A latitude up to 90 and a longitude up to 180 in decimal degrees with a comma between them: in square brackets, with four or more decimals each, or each with the letter of its hemisphere after it | `[39.6601,-36.8189]` |
 | `RU_MOBILE_NUMBER` | personal | `8`, a code of three digits that starts with `9`, in round brackets or not, and seven digits in groups of three, two and two, with single spaces or dashes between the parts or none | `8 916 777 55 44` |
+| `ES_NIE` | personal | `X`, `Y` or `Z`, seven digits and the check letter they give, with a dash after the first letter and before the last or not | `Z0030463Q` |
+| `ES_DNI` | personal | Eight digits and the check letter they give, with a dash between them or not | `55150587Z` |
+| `IT_CODICE_FISCALE` | personal | Six capitals, two digits of a year, the letter of a month, two digits of a day, a capital and three digits of a place, and the check letter they give | `SLTSRT91B03K320B` |
+| `FI_HETU` | personal | Six digits of a date of birth, a sign of the century, three digits and the check character they give | `131052-308T` |
+| `SE_PERSONNUMMER` | personal | Six or eight digits of a date of birth, a dash or a plus, three digits and the check digit they give | `821024-0084` |
+| `DK_CPR` | personal | Six digits of a date of birth, a dash and four digits | `160174-8515` |
+| `CZ_RODNE_CISLO` | personal | Six digits of a date of birth, a slash and three or four digits; with four, the number is one that eleven divides | `676107/4188` |
+| `RU_SNILS` | personal | Digits in three groups of three joined by dashes, a space or a dash, and the two check digits they give | `112-233-445 95` |
+| `US_ITIN` | personal | `9` and two digits, a dash, two digits from 70 to 99 without 89 and 93, a dash and four digits | `972-78-4468` |
+| `RO_CNP` | personal | Thirteen digits: one from 1 to 9, six of a date of birth, two of a county, three, and the check digit they give | `1800101221144` |
+| `RU_INN` | personal | Twelve digits, of which the last two are the check digits the others give | `123456789047` |
+| `NO_FODSELSNUMMER` | personal | Eleven digits, six of a date of birth and five, together or with a space between the two, of which the last two are the check digits the others give | `22128939605` |
+| `PL_PESEL` | personal | Eleven digits: six of a date of birth, with the century in the month, four, and the check digit they give | `44051401359` |
+| `GR_AMKA` | personal | Eleven digits: six of a date of birth, four, and the check digit they give | `12059363825` |
+| `BR_CPF` | personal | Eleven digits, together or as three groups of three joined by full stops, a dash and two, of which the last two are the check digits the others give | `682.300.412-61` |
+| `TR_KIMLIK` | personal | Eleven digits, the first no zero, of which the last two are the check digits the others give | `94619245044` |
+| `DE_STEUER_ID` | personal | Eleven digits, the first no zero, together or in groups of two, three, three and three with spaces, of which one digit stands twice or three times among the first ten and the last is the check digit they give | `51407825691` |
+| `HU_ADOAZONOSITO` | personal | `8` and nine digits, of which the last is the check digit the others give | `8989180333` |
+| `UA_RNOKPP` | personal | Ten digits, of which the last is the check digit the others give | `2352772645` |
+| `GB_NHS` | personal | Ten digits, together or in groups of three, three and four with spaces, of which the last is the check digit the others give | `7860417804` |
+| `NL_BSN` | personal | Nine digits, of which the last is the check digit the others give | `782987928` |
+| `PT_NIF` | personal | Nine digits, the first no zero, of which the last is the check digit the others give | `158695356` |
+| `IL_ID` | personal | Nine digits, of which the last is the check digit the others give | `609234133` |
+| `GR_AFM` | personal | Nine digits, of which the last is the check digit the others give | `692332159` |
 | `PHONE_NUMBER` | personal | 7 to 15 digits after a `+` or after an area code in brackets, or 9 to 15 in groups joined by dashes or full stops, and an extension of two to five digits after `ext`, `ext.`, `extension` or `x`, or none | `+1 (555) 010-9999` |
 | `UUID` | technical | Hex digits in groups of 8, 4, 4, 4 and 12 joined by dashes | `123e4567-e89b-12d3-a456-426614174000` |
 | `HASH` | technical | 32, 40, 56, 64, 96 or 128 hex digits: an MD5, SHA-1 or SHA-2 digest | `d41d8cd98f00b204e9800998ecf8427e` |
@@ -221,13 +245,21 @@ What to know:
   table within a group and with the more specific first where two could
   take the same text: an IMEI and an ISBN before a card number, a social
   security number before a telephone number.
-- **They check shape.** Three check their digits as well: a
-  `CARD_NUMBER`, an `IBAN` and an `ISIN`. What is written as a card
-  number or an IBAN and fails is a `LIKE_CARD_NUMBER` or a `LIKE_IBAN`.
-  For the others a checksum is a check of your own on the token.
+- **They check shape.** Some check their digits as well: a
+  `CARD_NUMBER`, an `IBAN`, an `ISIN` and the national numbers of a
+  person. What is written as a card number or an IBAN and fails is a
+  `LIKE_CARD_NUMBER` or a `LIKE_IBAN`. For the others a checksum is a
+  check of your own on the token.
+- **A national number of digits alone is a number that passes a
+  check**, and one number in ten passes any such check: a `NL_BSN`, a
+  `PT_NIF`, an `IL_ID` and a `GR_AFM` are each nine digits. Take the
+  ones of the countries your text is of, and read them beside what
+  names them.
 - **A few shapes are shared.** `#decade` is a `HEX_COLOR`, `$HOME` a
   `CASHTAG`, `2E18` a `SCIENTIFIC_NUMBER`, and a date without a year such
-  as `1/20` a `FRACTION`. Take the kinds you need.
+  as `1/20` a `FRACTION`. A Hungarian tax number and an NHS number have
+  one check, so an NHS number that starts with 8 is a
+  `HU_ADOAZONOSITO`. Take the kinds you need.
 - **A form is what its source says, and no more.** Where a vendor
   publishes no length, none is exact here, and a vendor may change a
   format without notice.
@@ -236,7 +268,7 @@ What to know:
 - **Each costs where it can start.** A matcher that starts with a text
   nothing else starts with, as the secrets do, costs next to nothing. One
   that starts with any letter or any hex digit is asked at every word. With
-  all fifty-four the texts of the [speed table](#speed) lex at 70 to
+  all seventy-eight the texts of the [speed table](#speed) lex at 70 to
   115 MB/s on one thread, and 230 to 380 MB/s on every core.
 
 [docs/catalog.md](docs/catalog.md) gives the standard or the vendor page

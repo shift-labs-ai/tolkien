@@ -10,7 +10,8 @@ The sources were read on 24 November 2026, and those of `HTTP_COOKIE`,
 `URI_WITH_PASSWORD`, `CH_AHV`, `DE_PENSION_NUMBER`, `FR_NIR`, `UK_NINO`,
 `UK_POSTCODE`, `UK_VEHICLE_REGISTRATION`, `US_ZIP_PLUS_4`, `ISIN`,
 `VIN`, `RU_MOBILE_NUMBER`, and the prefixes of `CARD_NUMBER`, on
-27 November 2026, and those of `UK_DRIVING_LICENCE` and `CH_UID` on
+27 November 2026, those of the national numbers from `ES_NIE` to
+`GR_AFM` on 30 November 2026, and those of `UK_DRIVING_LICENCE` and `CH_UID` on
 28 November 2026, and the lengths of IBANs by country on 30 November
 2026. A vendor changes its token
 formats without notice: GitHub says its tokens may grow to 255 characters,
@@ -65,6 +66,30 @@ which is why no length here is exact where a vendor gives none.
 | `CASHTAG` | twitter-text, the cashtag rule. Twitter takes any case; capitals alone are taken here, since `$path` is more often a variable |
 | `COORDINATES` | ISO 6709, decimal degrees, and its annex on how a person reads them: the degree sign and `N`, `S`, `E` or `W` after the number. The brackets, the count of decimals and the letters are what sets a pair apart from two numbers |
 | `RU_MOBILE_NUMBER` | The Russian system and plan of numbering (order 142 of the Ministry of Information Technologies and Communications, 2006): the prefix `8` for a call inside the country, a code `9XX` for the mobile networks and a subscriber's number of seven digits. The groups of three, two and two are usage. With `+7` for the `8` it is a `PHONE_NUMBER`. The codes of regions are not taken: `8` and ten digits are any number |
+| `ES_NIE` | Ministerio del Interior, as summarised in Wikipedia, Número de identidad de extranjero: the letter stands for 0, 1 or 2, and the check letter is that of the DNI over the eight digits so read. The dashes are usage (checked against python-stdnum 2.2) |
+| `ES_DNI` | Real Decreto 1553/2005, article 11, as summarised in Wikipedia, National identification number, Spain: `00000000-A`, the letter being that at the place of the number modulo 23 in `TRWAGMYFPDXBNJZSQVHLCKE` (checked against python-stdnum 2.2) |
+| `IT_CODICE_FISCALE` | Decreto ministeriale 23 dicembre 1976, as summarised in Wikipedia, Codice fiscale: sixteen characters, the month one of `ABCDEHLMPRST`, the day with 40 added for a woman, and a check letter from the sum of the characters at odd and even places modulo 26. A digit may be one of `LMNPQRSTUV` where two persons would share a code. The code of eleven digits of a company is not taken (checked against python-stdnum 2.2) |
+| `FI_HETU` | Digital and Population Data Services Agency, as summarised in Wikipedia, National identification number, Finland: `DDMMYYCZZZQ`, the century sign one of `+`, `-`, `U` to `Y` and `A` to `F`, the individual number 002 to 899, and the check character at the place of `DDMMYYZZZ` modulo 31 in `0123456789ABCDEFHJKLMNPRSTUVWXY` (checked against python-stdnum 2.2) |
+| `SE_PERSONNUMMER` | Skatteverket, as summarised in Wikipedia, Personal identity number (Sweden): `YYMMDD-NNGC`, a plus for the dash from the age of 100, the year in four digits where a register writes it so, 60 added to the day for a coordination number, and the check digit of Luhn's formula over the ten digits. Written with nothing between its parts it is any number of ten digits and is not taken (checked against python-stdnum 2.2) |
+| `DK_CPR` | CPR-kontoret, as summarised in Wikipedia, Personal identification number (Denmark): `DDMMYY-SSSS`. The check digit of modulus 11 is not asked: numbers without it are issued since 2007. Nor is the century the seventh digit says: a date that is still to come is not refused. Without the dash it is any number of ten digits and is not taken (checked against python-stdnum 2.2) |
+| `CZ_RODNE_CISLO` | Zákon č. 133/2000 Sb., § 13, as summarised in Wikipedia, National identification number, Czech Republic: `YYMMDD/SSSC`, 50 added to the month for a woman and 20 where the numbers of a day ran out, and three digits after the slash for a person born before 1954. The first nine digits modulo 11, and 0 for 10, are the last. Without the slash it is any number and is not taken (checked against python-stdnum 2.2) |
+| `RU_SNILS` | Pension Fund of the Russian Federation, as summarised in Wikipedia, Контрольное число, СНИЛС: `XXX-XXX-XXX YY`, the check number being the sum of the nine digits, each times its place counted from the right, modulo 101, and 00 for 100. Written as eleven digits together it is any number and is not taken |
+| `US_ITIN` | Internal Revenue Service, Individual Taxpayer Identification Number: nine digits written as a social security number is, which start with 9 and have a fourth and fifth digit in the ranges the service issues. The ranges are those of python-stdnum 2.2; the service has widened them and may again |
+| `RO_CNP` | Legea nr. 119/1996, as summarised in Wikipedia, National identification number, Romania: the digits times those of `279146358279`, summed, modulo 11, and 1 for 10, are the last. The county is not checked (checked against python-stdnum 2.2) |
+| `RU_INN` | Federal Tax Service, order ММВ-7-6/435@ (2012), as summarised in python-stdnum 2.2, ru.inn: the first ten digits times 7, 2, 4, 10, 3, 5, 9, 4, 6 and 8, summed, modulo 11 and then 10, are the eleventh, and the first eleven times 3 and the same weights the twelfth. The number of ten digits of a company is not taken |
+| `NO_FODSELSNUMMER` | Skatteetaten, as summarised in Wikipedia, National identification number, Norway: `DDMMYY`, an individual number of three digits and two check digits, each from a weighted sum modulo 11. The individual number is in the range its year of birth has, and 40 is added to the day of a D-number and to the month of an H-number (checked against python-stdnum 2.2) |
+| `PL_PESEL` | Ustawa o ewidencji ludności, as summarised in Wikipedia, PESEL: `YYMMDDZZZXQ`, 20, 40, 60 or 80 added to the month for the century, and a check digit from the digits times 1, 3, 7, 9 in turn (checked against python-stdnum 2.2) |
+| `GR_AMKA` | ΗΔΙΚΑ, What is AMKA: `DDMMYY`, a serial number of four digits and a check digit, which is that of Luhn's formula (checked against python-stdnum 2.2) |
+| `BR_CPF` | Receita Federal, as summarised in Wikipedia, Cadastro de Pessoas Físicas: `000.000.000-00`, each check digit from a weighted sum modulo 11 (checked against python-stdnum 2.2) |
+| `TR_KIMLIK` | Nüfus ve Vatandaşlık İşleri Genel Müdürlüğü, as summarised in Wikipedia, Turkish Identification Number: eleven digits with two trailing check digits (checked against python-stdnum 2.2, tr.tckimlik) |
+| `DE_STEUER_ID` | § 139b Abgabenordnung and the Bundeszentralamt für Steuern, as summarised in Wikipedia, Steuerliche Identifikationsnummer: among the first ten digits exactly one stands twice or three times, and the eleventh is the check digit of ISO 7064, MOD 11,10. The groups are how the office prints it (checked against python-stdnum 2.2) |
+| `HU_ADOAZONOSITO` | 1996. évi XX. törvény, as summarised in Wikipedia, Adóazonosító jel: ten digits, the first an 8 for a private person, five for the day of birth counted from 1867 and three of a serial number; the digits, each times its place, summed, modulo 11 are the tenth |
+| `UA_RNOKPP` | Law of Ukraine 320/94-ВР, as summarised in Wikipedia, РНОКПП: ten digits, five for the day of birth counted from 1900, four of a serial number and a check digit from the digits times -1, 5, 7, 9, 4, 6, 10, 5 and 7, summed, modulo 11 and then 10 (checked against python-stdnum 2.2) |
+| `GB_NHS` | NHS England, NHS number, as summarised in Wikipedia, NHS number: ten digits shown as `3 3 4`, the tenth a check digit of modulus 11 over the first nine times 10 down to 2; a number whose check would be 10 is not issued (checked against python-stdnum 2.2) |
+| `NL_BSN` | Wet algemene bepalingen burgerservicenummer, as summarised in Wikipedia, Burgerservicenummer: nine digits that pass the elfproef, the first eight times 9 down to 2 less the ninth being one that eleven divides. A number written with eight digits, its first zero left out, is not taken (checked against python-stdnum 2.2) |
+| `PT_NIF` | Decreto-Lei n.º 14/2013, as summarised in python-stdnum 2.2, pt.nif: nine digits, the first eight times 9 down to 2, summed, give the ninth by modulus 11. What the first digit says of the taxpayer is not checked |
+| `IL_ID` | Population and Immigration Authority, as summarised in Wikipedia, National identification number, Israel: a prefix of one digit, seven digits and a check digit, which is that of Luhn's formula. A number written with fewer digits, its first zeros left out, is not taken (checked against python-stdnum 2.2) |
+| `GR_AFM` | Ανεξάρτητη Αρχή Δημοσίων Εσόδων, as summarised in python-stdnum 2.2, gr.vat: nine digits, the first eight each times a power of two from 256 down to 2, summed, modulo 11 and then 10, are the ninth |
 | `PHONE_NUMBER` | ITU-T E.164 for the 15 digits at the most, and E.123, section 2.7, for an extension: the word for it or its short form after the number, and then its digits. The grouping is usage, not a standard, and so is `x` |
 | `ORDINAL` | English usage |
 | `FRACTION` | English usage |
@@ -86,16 +111,21 @@ which is why no length here is exact where a vendor gives none.
 - **ISO and 3GPP standards** (IBAN, ISIN, card numbers, ISBN, IMEI,
   coordinates) are not free to read. Their rules are taken from
   Wikipedia's summaries.
-- **A national number for every country.** The four here are those the
-  benchmark's texts hold. Each has a law or an agency's page that says
-  its form; a number with no form of its own, such as nine digits, is
-  not a catalog entry.
+- **The laws and the agencies' own pages of the national numbers.**
+  Their forms and check digits are taken from Wikipedia's summaries and
+  from python-stdnum 2.2, which names its sources, and each check was
+  run against that library's on 800 numbers, right and wrong.
+- **The Hungarian TAJ number** (social insurance): no source was found
+  for its check. The tax number of a person is here.
+- **A passport, an identity card's document number, a number plate**
+  of each country: most have no check, and are not here.
 
 ## What a form cannot say
 
-A matcher checks shape, and three check their digits as well: an `IBAN`
-has the check digits of mod 97, and a `CARD_NUMBER` and an `ISIN` the
-check digit of Luhn's formula. What is written as an IBAN or a card
+A matcher checks shape, and some check their digits as well: an `IBAN`
+has the check digits of mod 97, a `CARD_NUMBER` and an `ISIN` the
+check digit of Luhn's formula, and a national number the check its
+source gives it. What is written as an IBAN or a card
 number and fails is a `LIKE_IBAN` or a `LIKE_CARD_NUMBER`. The others
 have a check of their own that a caller can run on the token: the Luhn
 digit of an IMEI, the check digit of an ISBN,
